@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.next/
+.next-*/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment files (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# Generated Prisma client
+backend/src/generated/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+npm-debug.log*
+
+# Playwright output
+test-results/
+playwright-report/

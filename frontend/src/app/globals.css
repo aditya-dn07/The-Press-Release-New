@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens (PRD 4.8, TRD 4.4). The only place colours, fonts and radii are defined.
+ * Tailwind's default palette is cleared so pages cannot use off-brand colours.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-navy: #001e50;
+  --color-navy-dark: #00143a;
+  --color-brand: #0046b6;
+  --color-brand-dark: #003a99;
+  --color-brand-tint: #e6eefb;
+  --color-charcoal: #393a3c;
+  --color-muted: #5b5e63;
+  --color-line: #d9dee7;
+  --color-surface: #f5f7fa;
+  --color-success: #1b7f4b;
+  --color-warning: #a15c00;
+  --color-danger: #b42318;
+
+  --radius-card: 8px;
+  --tracking-label: 0.14em;
+}
+
+/* Fonts come from next/font in layout.tsx as CSS variables. */
+@theme inline {
+  --font-sans: var(--font-public-sans), system-ui, "Segoe UI", Arial, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
+}
+
+@utility page-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 72rem;
+  padding-inline: 1rem;
+  @variant sm {
+    padding-inline: 1.5rem;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-white);
+    color: var(--color-charcoal);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    font-weight: 700;
+    color: var(--color-navy);
+    text-wrap: balance;
+  }
+
+  a {
+    color: var(--color-brand);
+  }
+
+  a:hover {
+    color: var(--color-brand-dark);
+  }
+
+  /* Links inside running text are underlined, so colour is not the only signal (WCAG 1.4.1).
+     :where() keeps specificity at zero so a component's no-underline utility still wins. */
+  :where(p, li, dd, td, figcaption) a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation; /* no 300ms tap delay on mobile */
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer; /* Tailwind v4 preflight resets this to default */
+  }
+
+  /* Visible 2px focus ring everywhere; white on navy, where blue lacks contrast. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  .on-navy :focus-visible {
+    outline-color: var(--color-white);
+  }
+}
+
+/* Respect the user's reduced-motion setting everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Release body typography (TRD 8.2 step 4). Used by the editor and by RichTextView, so what the
+ * publisher writes looks like what readers will see. Only the allowed set needs styles.
+ */
+@layer components {
+  .prose {
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    color: var(--color-charcoal);
+    max-width: 70ch;
+  }
+  .prose > * + * {
+    margin-top: 1em;
+  }
+  .prose h2 {
+    font-size: 1.5rem;
+    line-height: 1.3;
+    margin-top: 1.6em;
+  }
+  .prose h3 {
+    font-size: 1.25rem;
+    line-height: 1.35;
+    margin-top: 1.4em;
+  }
+  .prose > :first-child {
+    margin-top: 0;
+  }
+  .prose strong {
+    font-weight: 700;
+  }
+  .prose a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .prose ul,
+  .prose ol {
+    padding-left: 1.5em;
+  }
+  .prose ul {
+    list-style: disc;
+  }
+  .prose ol {
+    list-style: decimal;
+  }
+  .prose li + li,
+  .prose li > p + * {
+    margin-top: 0.35em;
+  }
+  .prose blockquote {
+    border-left: 4px solid var(--color-brand);
+    padding-left: 1em;
+    color: var(--color-navy);
+    font-family: var(--font-serif);
+    font-size: 1.15em;
+  }
+  .prose hr {
+    border: 0;
+    border-top: 1px solid var(--color-line);
+    margin-block: 2em;
+  }
+  .prose figure img {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-card);
+  }
+  .prose figcaption {
+    margin-top: 0.5em;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+  }
+
+  /* Editor only: a selected image gets the focus colour so it is clear what Delete will remove. */
+  .ProseMirror-selectednode {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  .ProseMirror:focus-visible {
+    outline-offset: -2px;
+  }
+}

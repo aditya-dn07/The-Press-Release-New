@@ -1,0 +1,193 @@
+// Data model: see docs/TRD.md section 6. All ids are UUIDs; all timestamps are UTC.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  READER
+  PUBLISHER
+  ADMIN
+}
+
+enum OrganisationStatus {
+  PENDING
+  VERIFIED
+  SUSPENDED
+}
+
+enum ReleaseStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ReviewDecision {
+  APPROVED
+  REJECTED
+  UNPUBLISHED
+}
+
+enum TokenType {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model User {
+  id              String          @id @default(uuid())
+  email           String          @unique // stored lowercase
+  passwordHash    String
+  name            String
+  role            Role
+  emailVerifiedAt DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  organisation    Organisation? // publishers only
+  shortlist       Shortlist[]
+  tokens          EmailToken[]
+  reviews         ReleaseReview[]
+}
+
+model Organisation {
+  id           String             @id @default(uuid())
+  ownerId      String             @unique
+  owner        User               @relation(fields: [ownerId], references: [id])
+  name         String
+  slug         String             @unique
+  website      String?
+  description  String?
+  logoUrl      String?
+  boilerplate  String?
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  status       OrganisationStatus @default(PENDING)
+  countryCode  String             @default("NZ")
+  country      Country            @relation(fields: [countryCode], references: [code])
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  releases     Release[]
+}
+
+model Country {
+  code          String         @id // ISO 3166-1 alpha-2, e.g. "NZ"
+  name          String
+  regions       Region[]
+  organisations Organisation[]
+  releases      Release[]
+}
+
+model Region {
+  id          String    @id @default(uuid())
+  countryCode String
+  country     Country   @relation(fields: [countryCode], references: [code])
+  name        String
+  slug        String
+  sortOrder   Int
+  releases    Release[]
+
+  @@unique([countryCode, slug]) // includes a "National" row
+}
+
+model Industry {
+  id        String    @id @default(uuid())
+  name      String
+  slug      String    @unique
+  sortOrder Int
+  releases  Release[]
+}
+
+model Release {
+  id             String        @id @default(uuid())
+  slug           String        @unique
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id])
+  status         ReleaseStatus @default(DRAFT)
+
+  title        String
+  summary      String
+  bodyJson     Json // Tiptap document (source of truth)
+  bodyHtml     String // sanitised HTML, derived on save
+  bodyText     String // plain text, derived on save (search, word count)
+  wordCount    Int
+  byline       String?
+  city         String?
+  boilerplate  String?
+  contactName  String
+  contactEmail String
+  contactPhone String?
+
+  coverImageUrl      String?
+  coverImagePublicId String?
+  coverImageAlt      String?
+
+  industryId  String
+  industry    Industry @relation(fields: [industryId], references: [id])
+  regionId    String
+  region      Region   @relation(fields: [regionId], references: [id])
+  countryCode String   @default("NZ")
+  country     Country  @relation(fields: [countryCode], references: [code])
+
+  featured   Boolean   @default(false)
+  featuredAt DateTime?
+  isDemo     Boolean   @default(false)
+
+  submittedAt DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  reviews       ReleaseReview[]
+  shortlistedBy Shortlist[]
+
+  @@index([status, publishedAt(sort: Desc)])
+  @@index([organisationId, status])
+  @@index([industryId, status])
+  @@index([regionId, status])
+}
+
+// Permanent decision history.
+model ReleaseReview {
+  id         String         @id @default(uuid())
+  releaseId  String
+  release    Release        @relation(fields: [releaseId], references: [id])
+  reviewerId String
+  reviewer   User           @relation(fields: [reviewerId], references: [id])
+  decision   ReviewDecision
+  reason     String?
+  createdAt  DateTime       @default(now())
+
+  @@index([releaseId])
+}
+
+model Shortlist {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  releaseId String
+  release   Release  @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, releaseId])
+}
+
+// Verify email and reset password.
+model EmailToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique // SHA-256 of the random token; the raw token is only in the email
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([userId, type])
+}
