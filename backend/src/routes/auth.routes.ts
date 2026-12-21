@@ -1,7 +1,7 @@
-import { Router, type Response } from "express";
+import { Router, type RequestHandler, type Response } from "express";
 import { RESET_TOKEN_HOURS, VERIFY_TOKEN_HOURS } from "../config/limits.js";
 import { prisma } from "../db/prisma.js";
-import { Prisma } from "../generated/prisma/client.js";
+import { Prisma, type Role } from "../generated/prisma/client.js";
 import { requireAuth } from "../middleware/auth.js";
 import { AppError } from "../middleware/error.js";
 import { rateLimits } from "../middleware/rateLimit.js";
@@ -25,7 +25,9 @@ import { uniqueSlug } from "../services/slug.js";
 import {
   forgotPasswordSchema,
   loginSchema,
-  registerSchema,
+  registerPublisherSchema,
+  registerReaderSchema,
+  type Portal,
   resetPasswordSchema,
   tokenSchema,
 } from "../validators/auth.js";
@@ -37,79 +39,138 @@ function startSession(res: Response, userId: string) {
   res.cookie(SESSION_COOKIE, signSession(userId), sessionCookieOptions);
 }
 
-async function sendVerification(user: { id: string; email: string; name: string }) {
+const accountPortal = (role: Role) => (role === "PUBLISHER" ? "publisher" : "reader");
+
+async function sendVerification(user: { id: string; email: string; name: string; role: Role }) {
   const token = await createEmailToken(user.id, "VERIFY_EMAIL", VERIFY_TOKEN_HOURS);
-  return sendVerifyEmail({ email: user.email, name: user.name }, token);
+  return sendVerifyEmail({ email: user.email, name: user.name }, token, accountPortal(user.role));
 }
 
-// FR-01, FR-03: register, create the organisation for publishers, send the verification email.
-authRouter.post(
-  "/register",
-  rateLimits.register,
-  validateBody(registerSchema),
-  async (req, res) => {
-    const input = req.body as z.infer<typeof registerSchema>;
-    const passwordHash = await hashPassword(input.password);
+type RegisterInput =
+  | ({ role: "READER" } & z.infer<typeof registerReaderSchema>)
+  | ({ role: "PUBLISHER" } & z.infer<typeof registerPublisherSchema>);
 
-    let userId: string;
-    try {
-      userId = await prisma.$transaction(async (tx) => {
-        const user = await tx.user.create({
-          data: { email: input.email, name: input.name, passwordHash, role: input.role },
-        });
-        if (input.role === "PUBLISHER") {
-          const slug = await uniqueSlug(input.organisationName, async (s) =>
-            Boolean(await tx.organisation.findUnique({ where: { slug: s }, select: { id: true } })),
-          );
-          await tx.organisation.create({
-            data: {
-              ownerId: user.id,
-              name: input.organisationName,
-              slug,
-              website: input.organisationWebsite || null,
-              contactName: input.name,
-              contactEmail: input.email,
-            },
-          });
-        }
-        return user.id;
+/** Creates the user (and a publisher's organisation) in one transaction, then logs them in. */
+async function register(res: Response, input: RegisterInput) {
+  const passwordHash = await hashPassword(input.password);
+
+  let userId: string;
+  try {
+    userId = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: { email: input.email, name: input.name, passwordHash, role: input.role },
       });
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw new AppError(409, "EMAIL_TAKEN", "An account with this email already exists", {
-          email: "An account with this email already exists. Try logging in instead.",
+      if (input.role === "PUBLISHER") {
+        const slug = await uniqueSlug(input.organisationName, async (s) =>
+          Boolean(await tx.organisation.findUnique({ where: { slug: s }, select: { id: true } })),
+        );
+        await tx.organisation.create({
+          data: {
+            ownerId: user.id,
+            name: input.organisationName,
+            slug,
+            website: input.organisationWebsite || null,
+            contactName: input.name,
+            contactEmail: input.email,
+          },
         });
       }
-      throw err;
-    }
-
-    const row = await prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: authUserSelect,
+      return user.id;
     });
-    const verificationEmailSent = await sendVerification(row);
-    startSession(res, userId);
-    res.status(201).json({ user: toAuthUser(row), verificationEmailSent });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new AppError(409, "EMAIL_TAKEN", "An account with this email already exists", {
+        email: "An account with this email already exists. Try logging in instead.",
+      });
+    }
+    throw err;
+  }
+
+  const row = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: authUserSelect,
+  });
+  const verificationEmailSent = await sendVerification(row);
+  startSession(res, userId);
+  res.status(201).json({ user: toAuthUser(row), verificationEmailSent });
+}
+
+// FR-01, FR-03: one register endpoint per portal. There is no admin registration (TRD 7.5).
+authRouter.post(
+  "/register/reader",
+  rateLimits.register,
+  validateBody(registerReaderSchema),
+  async (req, res) => {
+    await register(res, { role: "READER", ...(req.body as z.infer<typeof registerReaderSchema>) });
   },
 );
 
-// FR-02: one error message for unknown email and wrong password.
-authRouter.post("/login", ...rateLimits.login, validateBody(loginSchema), async (req, res) => {
-  const { email, password } = req.body as z.infer<typeof loginSchema>;
-  const user = await prisma.user.findUnique({ where: { email } });
-  const ok = user
-    ? await checkPassword(password, user.passwordHash)
-    : await checkDummyPassword(password);
-  if (!user || !ok) {
-    throw new AppError(401, "INVALID_CREDENTIALS", "The email or password is incorrect");
-  }
-  startSession(res, user.id);
-  const row = await prisma.user.findUniqueOrThrow({
-    where: { id: user.id },
-    select: authUserSelect,
-  });
-  res.json({ user: toAuthUser(row) });
-});
+authRouter.post(
+  "/register/publisher",
+  rateLimits.register,
+  validateBody(registerPublisherSchema),
+  async (req, res) => {
+    await register(res, {
+      role: "PUBLISHER",
+      ...(req.body as z.infer<typeof registerPublisherSchema>),
+    });
+  },
+);
+
+const portalRole: Record<Portal, Role> = {
+  reader: "READER",
+  publisher: "PUBLISHER",
+  admin: "ADMIN",
+};
+
+const invalidCredentials = () =>
+  new AppError(401, "INVALID_CREDENTIALS", "The email or password is incorrect");
+
+/** The admin portal gets a stricter limit on top of the general login limits. */
+const adminPortalLimit: RequestHandler = (req, res, next) => {
+  if (req.body?.portal !== "admin") return next();
+  const [byIp, byEmail] = rateLimits.adminLogin;
+  byIp(req, res, (err) => (err ? next(err) : byEmail(req, res, next)));
+};
+
+// FR-02: one error message for unknown email and wrong password. Each role has its own portal;
+// a reader or publisher who uses the other one is told where to go, but only after the password
+// is verified. The admin portal never says more than "incorrect", and other portals never reveal
+// that an email belongs to the admin.
+authRouter.post(
+  "/login",
+  ...rateLimits.login,
+  adminPortalLimit,
+  validateBody(loginSchema),
+  async (req, res) => {
+    const { email, password, portal } = req.body as z.infer<typeof loginSchema>;
+    const user = await prisma.user.findUnique({ where: { email } });
+    const ok = user
+      ? await checkPassword(password, user.passwordHash)
+      : await checkDummyPassword(password);
+    if (!user || !ok) throw invalidCredentials();
+
+    if (user.role !== portalRole[portal]) {
+      if (portal === "admin" || user.role === "ADMIN") throw invalidCredentials();
+      const publisher = user.role === "PUBLISHER";
+      throw new AppError(
+        403,
+        "WRONG_PORTAL",
+        publisher
+          ? "This is a publisher account, please use Publisher login."
+          : "This is a reader account, please use Reader login.",
+        { portal: publisher ? "publisher" : "reader" },
+      );
+    }
+
+    startSession(res, user.id);
+    const row = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: authUserSelect,
+    });
+    res.json({ user: toAuthUser(row) });
+  },
+);
 
 authRouter.post("/logout", (_req, res) => {
   res.clearCookie(SESSION_COOKIE, clearSessionCookieOptions);
@@ -176,7 +237,13 @@ authRouter.post(
     // no reset link is sent for it. The response stays the same, so nothing is revealed.
     if (user && user.role !== "ADMIN") {
       const token = await createEmailToken(user.id, "RESET_PASSWORD", RESET_TOKEN_HOURS);
-      if (!(await sendResetPassword({ email: user.email, name: user.name }, token))) {
+      if (
+        !(await sendResetPassword(
+          { email: user.email, name: user.name },
+          token,
+          accountPortal(user.role),
+        ))
+      ) {
         throw new AppError(
           502,
           "EMAIL_FAILED",

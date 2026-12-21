@@ -108,7 +108,13 @@ model Industry {
 
 model Release {
   id             String        @id @default(uuid())
-  slug           String        @unique
+  /// Public URL part, from the title. Null until first publication, then never changes.
+  /// Unique per organisation: /releases/{organisation.slug}/{slug}.
+  slug           String?
+  /// Short unique code for dashboard and admin URLs (/dashboard/releases/{title}-{code}/edit).
+  code           String        @unique @default(dbgenerated("substr(md5(((random())::text || (clock_timestamp())::text)), 1, 8)"))
+  /// The slug from before per-organisation URLs, kept so /releases/{legacySlug} can redirect.
+  legacySlug     String?
   organisationId String
   organisation   Organisation  @relation(fields: [organisationId], references: [id])
   status         ReleaseStatus @default(DRAFT)
@@ -149,6 +155,8 @@ model Release {
   reviews       ReleaseReview[]
   shortlistedBy Shortlist[]
 
+  @@unique([organisationId, slug])
+  @@index([legacySlug])
   @@index([status, publishedAt(sort: Desc)])
   @@index([organisationId, status])
   @@index([industryId, status])

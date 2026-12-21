@@ -28,7 +28,7 @@ export const cardSelect = {
   city: true,
   industry: { select: { name: true, slug: true } },
   region: { select: { name: true, slug: true } },
-  organisation: { select: { name: true } },
+  organisation: { select: { name: true, slug: true } },
 } as const;
 
 /**
@@ -126,10 +126,13 @@ export async function searchReleases(query: ReleaseQuery) {
   };
 }
 
-/** One public release with up to three related releases from the same industry (FR-12). */
-export async function getPublicRelease(slug: string) {
+/**
+ * One public release, by organisation slug and release slug (PRD 4.2), with up to three related
+ * releases from the same industry (FR-12).
+ */
+export async function getPublicRelease(organisationSlug: string, slug: string) {
   const release = await prisma.release.findFirst({
-    where: { AND: [publicReleaseWhere(), { slug }] },
+    where: { AND: [publicReleaseWhere(), { slug, organisation: { slug: organisationSlug } }] },
     select: {
       id: true,
       slug: true,
@@ -150,7 +153,7 @@ export async function getPublicRelease(slug: string) {
       industryId: true,
       industry: { select: { name: true, slug: true } },
       region: { select: { name: true, slug: true } },
-      organisation: { select: { name: true, logoUrl: true, website: true } },
+      organisation: { select: { name: true, slug: true, logoUrl: true, website: true } },
     },
   });
   if (!release) throw new AppError(404, "NOT_FOUND", "Release not found");
@@ -182,6 +185,20 @@ export function sitemapEntries() {
     where: { AND: [publicReleaseWhere(), { isDemo: false }] },
     orderBy: { publishedAt: "desc" },
     take: 50_000, // the sitemap protocol's limit per file
-    select: { slug: true, updatedAt: true },
+    select: { slug: true, updatedAt: true, organisation: { select: { slug: true } } },
   });
+}
+
+/**
+ * Where an old address (/releases/{slug}, before per-organisation URLs) lives now, for the 301
+ * redirect. Only public releases are found; the oldest wins if two ever share an old slug.
+ */
+export async function findLegacyRelease(legacySlug: string) {
+  const release = await prisma.release.findFirst({
+    where: { AND: [publicReleaseWhere(), { legacySlug }] },
+    orderBy: { publishedAt: "asc" },
+    select: { slug: true, organisation: { select: { slug: true } } },
+  });
+  if (!release?.slug) throw new AppError(404, "NOT_FOUND", "Release not found");
+  return { organisationSlug: release.organisation.slug, slug: release.slug };
 }

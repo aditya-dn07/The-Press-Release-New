@@ -10,7 +10,7 @@ import {
   sendReleaseRejected,
 } from "./email.service.js";
 import { changeStatus } from "./release.service.js";
-import { slugify, uniqueSlug } from "./slug.js";
+import { releaseRef, releaseSlugBase, uniqueFrom } from "./slug.js";
 
 const ownerSelect = { select: { email: true, name: true } } as const;
 
@@ -48,7 +48,7 @@ export async function findReleaseForAdmin(id: string) {
   });
   if (!release) throw new AppError(404, "NOT_FOUND", "Release not found");
   const { bodyText: _bodyText, ...rest } = release;
-  return rest;
+  return { ...rest, ref: releaseRef(release.title, release.code) };
 }
 
 export async function listReleasesForAdmin(status: ReleaseStatus) {
@@ -65,6 +65,7 @@ export async function listReleasesForAdmin(status: ReleaseStatus) {
       take: 200,
       select: {
         id: true,
+        code: true,
         slug: true,
         title: true,
         status: true,
@@ -75,7 +76,7 @@ export async function listReleasesForAdmin(status: ReleaseStatus) {
         updatedAt: true,
         industry: { select: { name: true } },
         region: { select: { name: true } },
-        organisation: { select: { id: true, name: true, status: true } },
+        organisation: { select: { id: true, name: true, slug: true, status: true } },
       },
     }),
     prisma.release.groupBy({ by: ["status"], _count: true }),
@@ -88,7 +89,7 @@ export async function listReleasesForAdmin(status: ReleaseStatus) {
     WITHDRAWN: 0,
   };
   for (const g of grouped) counts[g.status] = g._count;
-  return { items, counts };
+  return { items: items.map((r) => ({ ...r, ref: releaseRef(r.title, r.code) })), counts };
 }
 
 async function loadWithOwner(id: string) {
@@ -100,18 +101,26 @@ async function loadWithOwner(id: string) {
       slug: true,
       status: true,
       publishedAt: true,
-      organisation: { select: { status: true, owner: ownerSelect } },
+      code: true,
+      organisationId: true,
+      organisation: { select: { slug: true, status: true, owner: ownerSelect } },
     },
   });
   if (!release) throw new AppError(404, "NOT_FOUND", "Release not found");
   return release;
 }
 
-/** The public slug is fixed on first publication (PRD 5 rule 5): the title, made unique. */
-function publicSlug(id: string, title: string) {
-  return uniqueSlug(slugify(title).slice(0, 80).replace(/-+$/, "") || "release", async (slug) =>
+/**
+ * The public slug is fixed on first publication (PRD 5 rule 5): the title (60 characters at
+ * most, cut at a word), made unique within the organisation with -2, -3...
+ */
+function publicSlug(id: string, organisationId: string, title: string) {
+  return uniqueFrom(releaseSlugBase(title), async (slug) =>
     Boolean(
-      await prisma.release.findFirst({ where: { slug, id: { not: id } }, select: { id: true } }),
+      await prisma.release.findFirst({
+        where: { organisationId, slug, id: { not: id } },
+        select: { id: true },
+      }),
     ),
   );
 }
@@ -130,7 +139,7 @@ export async function approveRelease(id: string, reviewerId: string) {
       "ORGANISATION_NOT_VERIFIED",
       "Verify the organisation before publishing its releases.",
     );
-  const slug = r.publishedAt ? r.slug : await publicSlug(id, r.title);
+  const slug = r.publishedAt && r.slug ? r.slug : await publicSlug(id, r.organisationId, r.title);
   await prisma.$transaction(async (tx) => {
     await changeStatus(tx, id, "PENDING", "PUBLISHED", "ADMIN", {
       slug,
@@ -138,7 +147,11 @@ export async function approveRelease(id: string, reviewerId: string) {
     });
     await tx.releaseReview.create({ data: { releaseId: id, reviewerId, decision: "APPROVED" } });
   });
-  await sendReleaseApproved(r.organisation.owner, { title: r.title, slug });
+  await sendReleaseApproved(r.organisation.owner, {
+    title: r.title,
+    slug,
+    organisationSlug: r.organisation.slug,
+  });
 }
 
 export async function rejectRelease(id: string, reviewerId: string, reason: string) {
@@ -155,7 +168,7 @@ export async function rejectRelease(id: string, reviewerId: string, reason: stri
       data: { releaseId: id, reviewerId, decision: "REJECTED", reason },
     });
   });
-  await sendReleaseRejected(r.organisation.owner, { id, title: r.title }, reason);
+  await sendReleaseRejected(r.organisation.owner, { code: r.code, title: r.title }, reason);
 }
 
 export async function unpublishRelease(id: string, reviewerId: string, reason: string) {

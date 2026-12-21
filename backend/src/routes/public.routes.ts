@@ -3,6 +3,7 @@ import { siteSettings } from "../config/site.js";
 import { prisma } from "../db/prisma.js";
 import {
   featuredReleases,
+  findLegacyRelease,
   getPublicRelease,
   searchReleases,
   sitemapEntries,
@@ -32,8 +33,16 @@ publicRouter.get("/releases", async (req, res) => {
   res.json(await searchReleases(releaseQuerySchema.parse(req.query)));
 });
 
-publicRouter.get("/releases/:slug", async (req: Request<{ slug: string }>, res) => {
-  res.json(await getPublicRelease(req.params.slug));
+publicRouter.get(
+  "/releases/:organisation/:slug",
+  async (req: Request<{ organisation: string; slug: string }>, res) => {
+    res.json(await getPublicRelease(req.params.organisation, req.params.slug));
+  },
+);
+
+// Old single-slug addresses (before Change 3): where the release lives now, for a 301.
+publicRouter.get("/legacy-releases/:slug", async (req: Request<{ slug: string }>, res) => {
+  res.json(await findLegacyRelease(req.params.slug));
 });
 
 publicRouter.get("/featured", async (_req, res) => {

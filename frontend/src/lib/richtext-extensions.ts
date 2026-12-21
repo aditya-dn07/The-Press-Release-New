@@ -3,7 +3,8 @@
 //
 // This file exists twice, byte for byte: backend/src/shared/richtext-extensions.ts and
 // frontend/src/lib/richtext-extensions.ts. A backend test fails if the two copies differ.
-import { Node, type Extensions } from "@tiptap/core";
+import { Node, type Extensions, type JSONContent } from "@tiptap/core";
+import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 
 /** Link targets allowed in release bodies. */
@@ -52,6 +53,81 @@ export const ReleaseImage = Node.create({
   },
 });
 
+/** Table limits (PRD 6.2): no merged cells, one paragraph of text per cell. */
+export const tableLimits = { columns: 8, rows: 40, caption: 200 };
+
+/**
+ * A table with an optional caption (its accessible name). Rendered as plain
+ * <table><caption><tbody><tr><th|td> with no style, class or width attributes.
+ */
+export const ReleaseTable = Table.extend({
+  addAttributes() {
+    return {
+      caption: {
+        default: null,
+        parseHTML: (el) => el.querySelector("caption")?.textContent?.trim() || null,
+        rendered: false,
+      },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "table",
+        // The caption is an attribute, not content.
+        contentElement: (el) => {
+          const copy = el.cloneNode(true) as HTMLElement;
+          copy.querySelector("caption")?.remove();
+          return copy;
+        },
+      },
+    ];
+  },
+  renderHTML({ node }) {
+    return node.attrs.caption
+      ? ["table", {}, ["caption", {}, node.attrs.caption], ["tbody", 0]]
+      : ["table", {}, ["tbody", 0]];
+  },
+  addKeyboardShortcuts() {
+    // Tab moves between cells; from the last cell it leaves the editor (no new rows, no trap).
+    return {
+      Tab: () => this.editor.commands.goToNextCell(),
+      "Shift-Tab": () => this.editor.commands.goToPreviousCell(),
+    };
+  },
+}).configure({ resizable: false, allowTableNodeSelection: false });
+
+// prosemirror-tables needs colspan, rowspan and colwidth; pasted merges and widths are dropped.
+const cellAttributes = () => ({
+  colspan: { default: 1, parseHTML: () => 1, rendered: false },
+  rowspan: { default: 1, parseHTML: () => 1, rendered: false },
+  colwidth: { default: null, parseHTML: () => null, rendered: false },
+});
+
+export const ReleaseTableCell = TableCell.extend({
+  content: "paragraph",
+  addAttributes: cellAttributes,
+  renderHTML: () => ["td", {}, 0],
+});
+
+export const ReleaseTableHeader = TableHeader.extend({
+  content: "paragraph",
+  addAttributes: cellAttributes,
+  renderHTML: () => ["th", { scope: "col" }, 0],
+});
+
+/** Table captions in document order; they count as body text (word count and search). */
+export function tableCaptions(doc: JSONContent): string[] {
+  const out: string[] = [];
+  const walk = (node: JSONContent) => {
+    if (node.type === "table" && typeof node.attrs?.caption === "string" && node.attrs.caption)
+      out.push(node.attrs.caption);
+    node.content?.forEach(walk);
+  };
+  walk(doc);
+  return out;
+}
+
 export const richTextExtensions: Extensions = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
@@ -69,4 +145,8 @@ export const richTextExtensions: Extensions = [
     },
   }),
   ReleaseImage,
+  ReleaseTable,
+  TableRow,
+  ReleaseTableHeader,
+  ReleaseTableCell,
 ];

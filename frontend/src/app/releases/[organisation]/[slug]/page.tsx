@@ -7,24 +7,30 @@ import { ReleaseGrid } from "@/components/ReleaseCard";
 import { SaveButton } from "@/components/SaveButton";
 import { ShareActions } from "@/components/ShareActions";
 import { WakingUp } from "@/components/WakingUp";
-import { siteConfig } from "@/lib/config";
+import { siteConfig, siteUrl } from "@/lib/config";
 import { imageVariant } from "@/lib/images";
 import { PAGE_REVALIDATE, loadPublic } from "@/lib/public";
 import type { PublicRelease, ReleaseCardData } from "@/lib/types";
+import { publicReleaseHref } from "@/lib/urls";
 
 type Loaded = { release: PublicRelease; related: ReleaseCardData[] };
 
-const load = (slug: string) =>
-  loadPublic<Loaded>(`/public/releases/${encodeURIComponent(slug)}`, PAGE_REVALIDATE);
+// Public address: /releases/{organisation-slug}/{release-slug} (PRD 4.2). The published date is
+// shown on the page and in the structured data, not in the address.
+const load = (organisation: string, slug: string) =>
+  loadPublic<Loaded>(
+    `/public/releases/${encodeURIComponent(organisation)}/${encodeURIComponent(slug)}`,
+    PAGE_REVALIDATE,
+  );
 
 export async function generateMetadata({
   params,
-}: PageProps<"/releases/[slug]">): Promise<Metadata> {
-  const { slug } = await params;
-  const res = await load(slug);
+}: PageProps<"/releases/[organisation]/[slug]">): Promise<Metadata> {
+  const { organisation, slug } = await params;
+  const res = await load(organisation, slug);
   if (!res.ok) return { title: res.notFound ? "Release not found" : "Press release" };
   const r = res.data.release;
-  const url = `/releases/${r.slug}`;
+  const url = publicReleaseHref(r.organisation.slug, r.slug);
   return {
     title: r.title,
     description: r.summary,
@@ -47,9 +53,29 @@ export async function generateMetadata({
   };
 }
 
-export default async function ReleasePage({ params }: PageProps<"/releases/[slug]">) {
-  const { slug } = await params;
-  const res = await load(slug);
+/** schema.org NewsArticle, so search engines read the dates and publisher. */
+function structuredData(r: PublicRelease) {
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    headline: r.title,
+    description: r.summary,
+    datePublished: r.publishedAt,
+    dateModified: r.updatedAt,
+    mainEntityOfPage: `${siteUrl}${publicReleaseHref(r.organisation.slug, r.slug)}`,
+    author: { "@type": "Organization", name: r.organisation.name },
+    publisher: { "@type": "Organization", name: siteConfig.name },
+    ...(r.coverImageUrl && { image: [imageVariant(r.coverImageUrl, "hero")] }),
+  };
+  // "<" is escaped so text in the release can never close the script element.
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+export default async function ReleasePage({
+  params,
+}: PageProps<"/releases/[organisation]/[slug]">) {
+  const { organisation, slug } = await params;
+  const res = await load(organisation, slug);
   if (!res.ok) {
     if (res.notFound) notFound();
     return (
@@ -62,6 +88,12 @@ export default async function ReleasePage({ params }: PageProps<"/releases/[slug
 
   return (
     <div className="page-container py-10 sm:py-14">
+      {!release.isDemo && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: structuredData(release) }}
+        />
+      )}
       <div className="mx-auto max-w-3xl space-y-10">
         <nav aria-label="Breadcrumb" className="text-sm print:hidden">
           <Link href="/releases" className="inline-flex min-h-11 items-center">

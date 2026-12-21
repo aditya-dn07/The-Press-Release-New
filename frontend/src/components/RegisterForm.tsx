@@ -9,19 +9,13 @@ import { PasswordInput } from "@/components/PasswordInput";
 import { useSession } from "@/components/SessionProvider";
 import { apiSend } from "@/lib/api";
 import type { User } from "@/lib/types";
+import { portals } from "@/lib/portals";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 
-type Role = "READER" | "PUBLISHER";
-
-const roleOptions: { value: Role; label: string; hint: string }[] = [
-  { value: "READER", label: "Reader", hint: "Save releases to read later" },
-  { value: "PUBLISHER", label: "Publisher", hint: "Publish releases for an organisation" },
-];
-
-export function RegisterForm({ initialRole, next }: { initialRole: Role; next: string }) {
+/** Register form for one portal. There is no role choice: each portal registers one role. */
+export function RegisterForm({ kind, next }: { kind: "reader" | "publisher"; next: string }) {
   const router = useRouter();
   const { refresh } = useSession();
-  const [role, setRole] = useState<Role>(initialRole);
   const [created, setCreated] = useState<{ user: User; emailSent: boolean } | null>(null);
   const { formRef, messageRef, submitting, errors, submit, clearField } = useApiForm();
 
@@ -48,9 +42,7 @@ export function RegisterForm({ initialRole, next }: { initialRole: Role; next: s
             needs to verify your organisation; we will email you when that is done.
           </p>
         )}
-        <ButtonLink href={next === "/" && created.user.role === "PUBLISHER" ? "/dashboard" : next}>
-          Continue
-        </ButtonLink>
+        <ButtonLink href={next === "/" ? portals[kind].home : next}>Continue</ButtonLink>
       </div>
     );
   }
@@ -66,7 +58,7 @@ export function RegisterForm({ initialRole, next }: { initialRole: Role; next: s
         void submit(async () => {
           const res = await apiSend<{ user: User; verificationEmailSent: boolean }>(
             "POST",
-            "/auth/register",
+            `/auth/register/${kind}`,
             values,
           );
           await refresh();
@@ -81,33 +73,6 @@ export function RegisterForm({ initialRole, next }: { initialRole: Role; next: s
         </div>
       )}
 
-      <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-semibold text-navy">I am a</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {roleOptions.map((option) => (
-            <label
-              key={option.value}
-              className={`flex min-h-11 cursor-pointer gap-3 rounded-card border p-3 ${
-                role === option.value ? "border-brand bg-brand-tint" : "border-line bg-white"
-              }`}
-            >
-              <input
-                type="radio"
-                name="role"
-                value={option.value}
-                checked={role === option.value}
-                onChange={() => setRole(option.value)}
-                className="mt-1 size-4 accent-brand"
-              />
-              <span>
-                <span className="block font-semibold text-navy">{option.label}</span>
-                <span className="block text-sm text-muted">{option.hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
       <Field label="Your name" required error={errors.fields.name}>
         {({ id, describedBy, invalid }) => (
           <Input
@@ -120,6 +85,50 @@ export function RegisterForm({ initialRole, next }: { initialRole: Role; next: s
           />
         )}
       </Field>
+
+      {kind === "publisher" && (
+        <fieldset className="space-y-5">
+          <legend className="sr-only">Your organisation</legend>
+          <Field label="Organisation name" required error={errors.fields.organisationName}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                name="organisationName"
+                autoComplete="organization"
+                aria-describedby={describedBy}
+                invalid={invalid}
+                onChange={() => clearField("organisationName")}
+              />
+            )}
+          </Field>
+          <Field
+            label="Website"
+            hint="For example example.co.nz"
+            error={errors.fields.organisationWebsite}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                name="organisationWebsite"
+                inputMode="url"
+                autoComplete="url"
+                aria-describedby={describedBy}
+                invalid={invalid}
+                onChange={() => clearField("organisationWebsite")}
+              />
+            )}
+          </Field>
+        </fieldset>
+      )}
+
+      {kind === "publisher" && (
+        <p
+          className="border-t border-line pt-5 text-sm font-semibold uppercase tracking-label text-muted"
+          aria-hidden="true"
+        >
+          Your login
+        </p>
+      )}
 
       <Field label="Email address" required error={errors.fields.email}>
         {({ id, describedBy, invalid }) => (
@@ -154,49 +163,12 @@ export function RegisterForm({ initialRole, next }: { initialRole: Role; next: s
         )}
       </Field>
 
-      {role === "PUBLISHER" && (
-        <fieldset className="space-y-5 border-t border-line pt-5">
-          <legend className="sr-only">Your organisation</legend>
-          <p
-            className="text-sm font-semibold uppercase tracking-label text-muted"
-            aria-hidden="true"
-          >
-            Your organisation
-          </p>
-          <Field label="Organisation name" required error={errors.fields.organisationName}>
-            {({ id, describedBy, invalid }) => (
-              <Input
-                id={id}
-                name="organisationName"
-                autoComplete="organization"
-                aria-describedby={describedBy}
-                invalid={invalid}
-                onChange={() => clearField("organisationName")}
-              />
-            )}
-          </Field>
-          <Field
-            label="Website"
-            hint="For example example.co.nz"
-            error={errors.fields.organisationWebsite}
-          >
-            {({ id, describedBy, invalid }) => (
-              <Input
-                id={id}
-                name="organisationWebsite"
-                inputMode="url"
-                autoComplete="url"
-                aria-describedby={describedBy}
-                invalid={invalid}
-                onChange={() => clearField("organisationWebsite")}
-              />
-            )}
-          </Field>
-        </fieldset>
-      )}
-
       <Button type="submit" disabled={submitting} aria-busy={submitting} className="w-full">
-        {submitting ? "Creating your account…" : "Create account"}
+        {submitting
+          ? "Creating your account…"
+          : kind === "publisher"
+            ? "Create publisher account"
+            : "Create reader account"}
       </Button>
     </form>
   );

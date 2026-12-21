@@ -7,7 +7,7 @@ import { AppError } from "../middleware/error.js";
 import type { ReleaseInput } from "../validators/publisher.js";
 import { isOwnImageUrl } from "./image.service.js";
 import { EMPTY_DOC, renderBody } from "./richtext.service.js";
-import { slugify } from "./slug.js";
+import { codeFromRef, releaseRef, uniqueCode } from "./slug.js";
 
 // ── Status transitions (TRD 12) ──────────────────────────────────────────────────────────────
 
@@ -84,6 +84,7 @@ export async function findOwnRelease(organisationId: string, id: string) {
   const release = await prisma.release.findFirst({
     where: { id, organisationId },
     include: {
+      organisation: { select: { slug: true } },
       industry: { select: { id: true, name: true, slug: true } },
       region: { select: { id: true, name: true, slug: true } },
       reviews: {
@@ -104,6 +105,7 @@ export function toPublisherRelease(r: OwnRelease) {
   const { reviews, bodyText, ...rest } = r;
   return {
     ...rest,
+    ref: releaseRef(r.title, r.code),
     editable: isEditable(r.status),
     rejectionReason: r.status === "REJECTED" ? (reviews[0]?.reason ?? null) : null,
   };
@@ -153,18 +155,33 @@ async function releaseData(input: ReleaseInput) {
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Drafts get a provisional slug from the title plus a random suffix (unique without a lookup).
- * The slug can still change until first publication (PRD 5 rule 5), which M3 handles.
+ * Turns a URL reference into a release id: either the id itself or "{title-slug}-{code}", looked
+ * up by the code at the end (the title part may be stale). 404 when nothing matches.
  */
-const draftSlug = (title: string) =>
-  `${slugify(title).slice(0, 60).replace(/-+$/, "") || "release"}-${crypto.randomUUID().slice(0, 8)}`;
+export async function resolveReleaseId(ref: string): Promise<string> {
+  if (UUID.test(ref)) return ref;
+  const code = codeFromRef(ref);
+  const row = code
+    ? await prisma.release.findUnique({ where: { code }, select: { id: true } })
+    : null;
+  if (!row) throw new AppError(404, "NOT_FOUND", "Release not found");
+  return row.id;
+}
+
+const newCode = () =>
+  uniqueCode(async (code) =>
+    Boolean(await prisma.release.findUnique({ where: { code }, select: { id: true } })),
+  );
 
 export async function createRelease(organisationId: string, input: ReleaseInput) {
   assertTransition(null, "DRAFT", "PUBLISHER");
   const data = await releaseData(input);
   const { id } = await prisma.release.create({
-    data: { ...data, organisationId, slug: draftSlug(input.title), status: "DRAFT" },
+    // No public slug yet: it is made from the title on first publication (PRD 5 rule 5).
+    data: { ...data, organisationId, code: await newCode(), status: "DRAFT" },
     select: { id: true },
   });
   return findOwnRelease(organisationId, id);
@@ -176,13 +193,12 @@ export async function updateRelease(organisationId: string, id: string, input: R
   if (!isEditable(current.status))
     throw new AppError(409, "RELEASE_LOCKED", lockedMessage[current.status]);
   const data = await releaseData(input);
-  const slug = current.publishedAt ? current.slug : draftSlug(input.title);
   if (current.status === "REJECTED") {
-    await changeStatus(prisma, id, "REJECTED", "DRAFT", "PUBLISHER", { ...data, slug });
+    await changeStatus(prisma, id, "REJECTED", "DRAFT", "PUBLISHER", data);
   } else {
     const { count } = await prisma.release.updateMany({
       where: { id, status: "DRAFT" },
-      data: { ...data, slug },
+      data,
     });
     if (count !== 1)
       throw new AppError(409, "STATUS_CHANGED", "This release changed. Reload and try again.");
@@ -207,7 +223,7 @@ export async function duplicateRelease(organisationId: string, id: string) {
   const { id: newId } = await prisma.release.create({
     data: {
       organisationId,
-      slug: draftSlug(r.title),
+      code: await newCode(),
       status: "DRAFT",
       title: r.title,
       summary: r.summary,

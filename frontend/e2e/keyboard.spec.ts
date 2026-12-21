@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { adminCredentials } from "./helpers";
 
-// TRD 15: keyboard-only login, plus the skip link. (Escape on the editor panels is in journey.)
+// TRD 15: keyboard-only login (through the admin portal), plus the skip link. (Escape on the editor panels is in journey.)
 
 test("keyboard only: skip link, focus ring, log in with Enter", async ({ page }) => {
   const { email, password } = adminCredentials();
-  await page.goto("/login");
+  await page.goto("/admin/login");
 
   // The first Tab reaches the skip link, which moves focus to the main content.
   await page.keyboard.press("Tab");

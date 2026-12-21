@@ -103,13 +103,13 @@ press-release/
     ├── .env.example
     ├── public/assets/         # logo, favicon, demo images (from old project)
     └── src/
-        ├── middleware.ts      # redirects /dashboard, /admin, /shortlist when logged out
+        ├── proxy.ts           # redirects logged-out visitors to the right portal login
         ├── app/
         │   ├── layout.tsx
         │   ├── globals.css
         │   ├── page.tsx                       # homepage
         │   ├── releases/page.tsx              # archive
-        │   ├── releases/[slug]/page.tsx       # release page
+        │   ├── releases/[organisation]/[slug]/page.tsx  # release page
         │   ├── shortlist/page.tsx
         │   ├── login/page.tsx
         │   ├── register/page.tsx
@@ -121,10 +121,10 @@ press-release/
         │   │   ├── page.tsx                   # my releases
         │   │   ├── organisation/page.tsx
         │   │   ├── releases/new/page.tsx
-        │   │   └── releases/[id]/edit/page.tsx
+        │   │   └── releases/[ref]/edit/page.tsx   # ref = {title-slug}-{code}
         │   ├── admin/
         │   │   ├── page.tsx                   # review queue
-        │   │   ├── releases/[id]/page.tsx     # review page
+        │   │   ├── releases/[ref]/page.tsx    # review page
         │   │   └── organisations/page.tsx
         │   ├── how-it-works/page.tsx
         │   ├── why-us/page.tsx
@@ -282,7 +282,9 @@ model Industry { id String @id @default(uuid())  name String  slug String @uniqu
 
 model Release {
   id             String   @id @default(uuid())
-  slug           String   @unique
+  slug           String?                    // public title slug, set on first publication, never changes; null for never-published drafts
+  code           String   @unique           // 8 characters, used in dashboard and admin addresses
+  legacySlug     String?                    // the pre-December 2026 slug, for the 301 from /releases/{slug}
   organisationId String
   organisation   Organisation @relation(fields:[organisationId], references:[id])
   status         ReleaseStatus @default(DRAFT)
@@ -318,6 +320,7 @@ model Release {
   updatedAt      DateTime @updatedAt
 
   reviews        ReleaseReview[]
+  // @@unique([organisationId, slug]), @@index([legacySlug])
   shortlistedBy  Shortlist[]
 
   @@index([status, publishedAt(sort: Desc)])
@@ -362,7 +365,7 @@ Notes:
 
 ### 7.1 Sessions
 - Register: validate, lowercase the email, hash the password with **bcryptjs (cost 12)**, create the user (and the organisation for publishers) in one transaction, send the verification email.
-- Login: constant-time comparison; the same error message for unknown email and wrong password.
+- Login: constant-time comparison; the same error message for unknown email and wrong password. The body names the **portal** (`reader`, `publisher`, `admin`). Only after the password is verified is the role compared with the portal: a reader or publisher on the other portal gets `403 WRONG_PORTAL` naming the right one; the admin portal, and the admin account on any other portal, always get the generic `401 INVALID_CREDENTIALS`. No cookie is set on a mismatch.
 - On success the server sets a cookie `tpr_session` containing a signed JWT (HS256) with `sub` (user id) and `exp` (7 days).
   Cookie attributes: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `COOKIE_SECURE=true`.
 - `loadUser` middleware runs on every request: verifies the JWT, loads the user from the database (so role changes and suspensions apply immediately), and attaches `req.user`.
@@ -388,7 +391,7 @@ A publisher requesting another organisation's release gets **404** (not 403) so 
 
 ### 7.4 Request protection
 - **CSRF:** `SameSite=Lax` cookies plus an `origin` middleware that rejects any `POST`, `PUT`, `PATCH` or `DELETE` whose `Origin` header is present and is not `FRONTEND_URL`. All state changes use these methods, never `GET`.
-- **Rate limits** (per IP, plus per email where relevant): login 10 per 15 minutes; register 5 per hour; forgot-password 5 per hour; contact 5 per hour; uploads 30 per hour per user; general API 300 per minute.
+- **Rate limits** (per IP, plus per email where relevant): login 10 per 15 minutes, and the admin portal also 5 per 15 minutes; register 5 per hour; forgot-password 5 per hour; contact 5 per hour; uploads 30 per hour per user; general API 300 per minute.
 - `helmet` defaults; `x-powered-by` disabled; JSON body limit 1 MB (rich text bodies are well under this); `trust proxy` set correctly for Render.
 
 ### 7.5 The admin account
@@ -469,13 +472,13 @@ Phase 1 uses `contains` queries, which is fine for thousands of releases. When v
 All paths are prefixed `/api`. Errors always have the shape `{ "error": { "code": "VALIDATION_ERROR", "message": "Human readable", "fields": { "title": "Too short" } } }` with a correct HTTP status. Full request and response examples go in `docs/API.md` as each milestone completes.
 
 **Auth and account**
-- `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/register/reader`, `POST /auth/register/publisher`, `POST /auth/login` (`portal`), `POST /auth/logout`, `GET /auth/me`
 - `POST /auth/verify-email`, `POST /auth/resend-verification`
 - `POST /auth/forgot-password`, `POST /auth/reset-password`
 - `PATCH /me` (name), `POST /me/password`
 
 **Public**
-- `GET /public/releases`, `GET /public/releases/:slug` (includes related releases)
+- `GET /public/releases`, `GET /public/releases/:organisation/:slug` (includes related releases), `GET /public/legacy-releases/:slug` (old address lookup for the 301)
 - `GET /public/featured`, `GET /public/taxonomy` (industries and regions)
 - `POST /contact`
 - `GET /health`
@@ -486,14 +489,15 @@ All paths are prefixed `/api`. Errors always have the shape `{ "error": { "code"
 **Publisher**
 - `GET /organisation`, `PATCH /organisation`
 - `GET /releases` (own, filter by `status`), `POST /releases`
-- `GET /releases/:id`, `PATCH /releases/:id`, `DELETE /releases/:id` (draft only)
-- `POST /releases/:id/submit`, `POST /releases/:id/duplicate`
+- `GET /releases/:ref`, `PATCH /releases/:ref`, `DELETE /releases/:ref` (draft only)
+- `POST /releases/:ref/submit`, `POST /releases/:ref/duplicate`
+- `:ref` is `{title-slug}-{code}`, a bare code, or the id; only the code is used for the lookup
 - `POST /uploads/image`
 
 **Admin**
-- `GET /admin/releases?status=PENDING`, `GET /admin/releases/:id`
-- `POST /admin/releases/:id/approve`, `POST /admin/releases/:id/reject` (`{ reason }`)
-- `POST /admin/releases/:id/unpublish` (`{ reason }`), `POST /admin/releases/:id/feature` (`{ featured }`)
+- `GET /admin/releases?status=PENDING`, `GET /admin/releases/:ref`
+- `POST /admin/releases/:ref/approve`, `POST /admin/releases/:ref/reject` (`{ reason }`)
+- `POST /admin/releases/:ref/unpublish` (`{ reason }`), `POST /admin/releases/:ref/feature` (`{ featured }`)
 - `GET /admin/organisations?status=`, `POST /admin/organisations/:id/verify`, `/suspend`, `/reactivate`
 
 ### Status transitions
@@ -675,7 +679,7 @@ Decisions made while building, where this document was silent or the tools had m
 - `POST /releases/:id/submit` takes `{ declaration: true }`. Order of checks: 404 (not yours), 409 (not a draft), 403 `EMAIL_NOT_VERIFIED`, 403 `ORGANISATION_NOT_VERIFIED` (pending or suspended), then 400 `VALIDATION_ERROR` "Your release is not ready to submit" listing every missing field, the declaration included.
 - Editing a `REJECTED` release moves it to `DRAFT` in the same update. `PENDING`, `PUBLISHED` and `WITHDRAWN` return 409 `RELEASE_LOCKED`. Only drafts can be deleted (their review rows go with them).
 - Duplicate works on any status and copies content only (new id, new slug, `DRAFT`, no dates, not featured).
-- Draft slugs are `slugify(title)` plus 8 random characters and follow title changes until first publication; M3 fixes the slug on approval.
+- Draft slugs are `slugify(title)` plus 8 random characters and follow title changes until first publication; M3 fixes the slug on approval. (Replaced in Change 3: drafts have no slug.)
 - `GET /releases` returns `{ items, counts }`; `rejectionReason` is the latest `REJECTED` review's reason.
 - `changeStatus()` updates with `WHERE status = <expected>`, so two racing requests cannot both succeed (409 `STATUS_CHANGED`). The transition table holds exactly the six rows of section 12; M3's admin routes must call it too.
 - Organisation `PATCH` never changes `status` or `slug`. Logos must be our Cloudinary URLs.
@@ -768,3 +772,31 @@ Fixed after the walkthrough:
 8. The contact form fills in the name and email of a logged-in user.
 
 Observed, not changed: saving, submitting and logging in take 3 to 12 seconds locally, mostly round trips to the remote Neon database plus `next dev` compiling pages on first visit; Markdown-style typing shortcuts in the editor could not be checked with the test browser (the toolbar buttons were used and work).
+
+### Change 1: admin login managed from .env (done, 20 December 2026)
+
+- Implemented as section 7.5. `services/admin-account.ts` holds `adminSettingsProblems()` (used by `env.ts` and the seed, so both give the same plain-English messages) and `syncAdminAccount()` (backend start, seed, test setup).
+- **Decision: extra admin rows are demoted to `READER`**, not deleted, so their review history (`ReleaseReview.reviewerId`) stays valid. **Decision: an `ADMIN_EMAIL` already used by a reader or publisher stops start-up** rather than converting that account.
+- **Decision: the admin cannot use Forgot password.** A reset would be overwritten by `.env` on the next start, so forgot-password sends nothing for the admin (same response as for an unknown address) and `/me/password` returns `403 ADMIN_PASSWORD_MANAGED`.
+- The bcrypt hash of the `.env` password is computed once per process and reused, because the test setup syncs before every test.
+- `resetDb()` in `test/helpers.ts` now wipes users and then syncs the admin; `test/setup.ts` syncs once more after each file. `wipeUsers()` exists only for the sync tests. 15 new tests in `test/admin-account.test.ts`; two older tests that counted "all users" now exclude the admin. 179 backend tests pass.
+- The local `ADMIN_PASSWORD` was 9 characters and would now stop the backend, so it was replaced with a generated 24-character value (the old file is kept as `backend/.env.backup-2026-12-20`, git-ignored). The owner should set their own value.
+- **Second local dev server.** Another session's servers held ports 4000 and 3001 during this work, so `.claude/launch.json` gained `backend-4100` and `frontend-3100`. `next.config.mjs` reads an optional `NEXT_DIST_DIR` so two `next dev` processes do not share `.next` (Next adds that folder to `tsconfig.json`; `.next-*/` is git-, lint- and Prettier-ignored).
+- Checks: Playwright `e2e/accounts.spec.ts` (admin sees the note and no password form; reader still has it), UI audit `account-reader`, `account-publisher`, `account-admin` at 360, 390, 768 and 1280 px with no serious axe issues; start-up with a 9-character password prints "ADMIN_PASSWORD is too short: it must be at least 10 characters" and exits.
+
+### Change 2: separate login and register pages per role (done, 20 December 2026)
+
+- **Backend.** `POST /auth/register` was replaced by `/auth/register/reader` and `/auth/register/publisher` (the old path now returns 404). `POST /auth/login` requires `portal`; the role check runs only after bcrypt, so the portal answer never helps guess passwords. `WRONG_PORTAL` returns `fields.portal` so the page can link to the right portal. **Decision:** the admin account on the reader or publisher portal gets the generic error too, so those portals never reveal which email is the admin's. The stricter admin limit (`rateLimits.adminLogin`, 5 per 15 minutes per IP and per email) runs in addition to the general login limits.
+- **Emails.** Verification and reset links carry `&portal=reader|publisher` (from the account's role) and name the right login page; the organisation-verified email names Publisher login.
+- **Frontend.** `lib/portals.ts` holds each portal's addresses and `loginPortalFor(path)`, used by `proxy.ts` (now also covering `/publisher/*`, with the three login and register pages left public) and by the server-side `requirePublisher`, `requireAdmin` and page redirects. `PortalShell` gives each portal its badge, panel colour and card stripe; `LoginForm` and `RegisterForm` moved to `components/` and take the portal. The old `/register?role=publisher` redirects to `/publisher/register`. After login with no `next`, readers go home, publishers to `/dashboard`, the admin to `/admin`. The login page explains why the visitor is there ("Please log in to continue", or the Save reason). The footer's Publish group gained "Publisher login"; nothing public links to `/admin/login`. The admin login has no Forgot link (section 7.5).
+- **Tests.** `test/portals.test.ts` (14 tests): register per role, role field ignored, portal required, each portal's success, both mismatch messages only after a correct password, generic admin errors, admin hidden from other portals, email links. Playwright: `e2e/accounts.spec.ts` (redirects with `next` for six protected paths, headings and cross links, old register link, no public admin link, publisher on Reader login sent to Publisher login and back to `next`, generic admin error); the journey now registers through `/publisher/register` and the admin logs in at `/admin/login`; the keyboard test uses the admin portal. UI audit adds `login-required`, `publisher-login`, `publisher-register`, `admin-login` and `forgot-password-publisher`.
+
+### Change 3: readable slugs and URLs (done, 21 December 2026)
+
+- **Addresses.** Public: `/releases/{organisation-slug}/{title-slug}`. Publisher: `/dashboard/releases/{title-slug}-{code}/edit`. Admin: `/admin/releases/{title-slug}-{code}`. `lib/urls.ts` builds all three; `services/slug.ts` has `releaseSlugBase`, `releaseRef`, `codeFromRef` and `publicReleasePath`.
+- **Slugs.** `slugify` lowercases, removes accents (NFKD) and maps letters NFKD cannot split (`ß` to `ss`, `æ`, `œ`, `ø`, `đ`, `ł`, `þ`, `ı`). A title made only of non-Latin letters gets `release`. Titles are cut at 60 characters on a word boundary. **Decision:** drafts have no slug at all (`null`); the slug is made by approve, unique within the organisation (`-2`, `-3`), and a release published before (unpublished, then edited and approved again) keeps its first slug. Organisation slugs were already fixed at registration and do not change on rename.
+- **Codes.** 8 characters from `abcdefghjkmnpqrstuvwxyz23456789` (no `0`, `1`, `i`, `l`, `o`), unique, random. **Decision:** the database also has a default for `code` (`substr(md5(random || clock_timestamp), 1, 8)`) so direct inserts in seeds and tests work; the app always sets its own. Routes accept the full ref, a bare code or the old UUID, so old links and bookmarks still work; the frontend redirects a stale title part or a raw id to the canonical ref.
+- **Migration** `20261220000000_readable_urls`: adds `code` (backfilled) and `legacySlug` (the old slug), makes `slug` nullable and clears it for never-published releases, cuts published slugs over 60 characters at a hyphen, removes clashes per organisation with `-2`, then adds `@@unique([organisationId, slug])`. **Decision:** published slugs were shortened rather than kept long; the old address is kept in `legacySlug`, so nothing breaks.
+- **301.** `proxy.ts` sends a one-part `/releases/{slug}` to `GET /public/legacy-releases/:slug` and answers `301` to the new address (query kept); unknown or hidden releases fall through to the 404 page. Demo releases use their old seed slug as `legacySlug`.
+- **Structured data.** The release page adds `NewsArticle` JSON-LD (`headline`, `datePublished`, `dateModified`, publisher, canonical URL) for non-demo releases only. **Decision:** demo releases get none, as they are not real news.
+- **Tests.** `test/slugs.test.ts` (14: accents and special letters, non-Latin fallback, 60-character cut, long Maori title, codes, `-2`/`-3` clashes, same slug in two organisations, slug kept after unpublish and on organisation rename, ref lookup with a stale title, other organisation 404, legacy lookup); email, public, admin and release tests updated. Playwright `e2e/urls.spec.ts` (301 from an old demo address, card links, canonical and JSON-LD, no UUIDs in dashboard and admin addresses, stale title and raw id redirect); the journey checks the readable addresses.

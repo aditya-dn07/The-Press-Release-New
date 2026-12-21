@@ -54,8 +54,8 @@ await prisma.$disconnect();
   }
 }
 
-async function logIn(page: Page, email: string, password: string) {
-  await page.goto("/login");
+async function logIn(page: Page, email: string, password: string, path = "/login") {
+  await page.goto(path);
   await page.getByLabel("Email address").fill(email);
   await page.locator("input[name=password]").fill(password);
   await page.locator("input[name=password]").press("Enter"); // Enter submits the form
@@ -69,13 +69,13 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
   const admin = await (await browser.newContext()).newPage();
 
   await test.step("publisher registers", async () => {
-    await page.goto("/register?role=publisher");
+    await page.goto("/publisher/register");
     await page.getByLabel("Your name").fill(publisher.name);
     await page.getByLabel("Email address").fill(publisher.email);
     await page.locator("input[name=password]").fill(publisher.password);
     await page.getByLabel("Organisation name").fill(publisher.org);
     await page.getByLabel("Website").fill("journey.example.org");
-    await page.getByRole("button", { name: /create account/i }).click();
+    await page.getByRole("button", { name: /create (publisher|reader) account/i }).click();
     await expect(page.getByText("Your account is ready")).toBeVisible();
     await page.getByRole("link", { name: "Continue" }).click();
     await page.waitForURL(/\/dashboard$/);
@@ -91,7 +91,7 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
 
   await test.step("admin verifies the organisation", async () => {
     const { email, password } = adminCredentials();
-    await logIn(admin, email, password);
+    await logIn(admin, email, password, "/admin/login");
     await admin.getByRole("link", { name: "Admin", exact: true }).click();
     await admin.getByRole("link", { name: "Organisations" }).click();
     const card = admin.getByRole("listitem").filter({ hasText: publisher.org });
@@ -148,7 +148,12 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await page.getByLabel("City or town").fill("Hamilton");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText(/Draft saved at/)).toBeVisible();
-    await expect(page).toHaveURL(/\/dashboard\/releases\/.+\/edit/);
+    // Readable address: "{title-slug}-{code}", no UUID (Change 3).
+    await expect(page).toHaveURL(
+      new RegExp(
+        `/dashboard/releases/journey-test-co-opens-a-solar-workshop-${run}-[a-z0-9]{8}/edit$`,
+      ),
+    );
     await shot(page, "m2-draft-saved");
   });
 
@@ -263,7 +268,12 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await visitor.getByRole("link", { name: releaseTitle }).click();
     await expect(visitor.getByRole("heading", { level: 1, name: releaseTitle })).toBeVisible();
     releaseUrl = new URL(visitor.url()).pathname;
-    expect(releaseUrl).toMatch(/^\/releases\/journey-test-co-opens-a-solar-workshop-/);
+    // /releases/{organisation-slug}/{title-slug}: readable, no ids, no date (Change 3).
+    expect(releaseUrl).toMatch(
+      new RegExp(
+        `^/releases/journey-test-co-${run}/journey-test-co-opens-a-solar-workshop-${run}$`,
+      ),
+    );
     await expect(visitor).toHaveTitle(new RegExp(releaseTitle));
     const head = (sel: string, attr = "content") => visitor.locator(sel).first().getAttribute(attr);
     expect(await head('meta[name="description"]')).toContain("community solar workshop");
@@ -290,12 +300,12 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await reader.goto(releaseUrl);
     await reader.locator("article").first().getByRole("link", { name: /^Save/ }).click();
     await reader.waitForURL(/\/login\?next=/);
-    await reader.getByRole("link", { name: "Create an account" }).click();
+    await reader.getByRole("link", { name: "Create a reader account" }).click();
     await reader.waitForURL(/\/register\?next=/);
     await reader.getByLabel("Your name").fill("Rae Reader");
     await reader.getByLabel("Email address").fill(`journey-reader-${run}@example.com`);
     await reader.locator("input[name=password]").fill("journey-password-2");
-    await reader.getByRole("button", { name: /create account/i }).click();
+    await reader.getByRole("button", { name: /create (publisher|reader) account/i }).click();
     await reader.getByRole("link", { name: "Continue" }).click();
     await reader.waitForURL((url) => url.pathname === releaseUrl && !url.search.includes("save"));
     await expect(reader.getByText("Saved to your shortlist.")).toBeVisible();
@@ -343,7 +353,7 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
 
   await test.step("the reader sees it as no longer available and removes it", async () => {
     await reader.goto("/shortlist");
-    await expect(reader.getByText("No longer available")).toBeVisible();
+    await expect(reader.locator("#main").getByText("No longer available")).toBeVisible();
     await expect(reader.getByRole("link", { name: releaseTitle })).toHaveCount(0);
     await shot(reader, "m5-no-longer-available");
     await reader.getByRole("button", { name: /^Remove/ }).click();

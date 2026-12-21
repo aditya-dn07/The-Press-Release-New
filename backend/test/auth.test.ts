@@ -84,8 +84,7 @@ describe("register (FR-01, FR-03)", () => {
   });
 
   it("validates fields with per-field messages", async () => {
-    const res = await request(app).post("/api/auth/register").send({
-      role: "PUBLISHER",
+    const res = await request(app).post("/api/auth/register/publisher").send({
       name: "",
       email: "not-an-email",
       password: "short",
@@ -98,14 +97,29 @@ describe("register (FR-01, FR-03)", () => {
   });
 
   it("never lets anyone register as an admin", async () => {
-    const res = await request(app).post("/api/auth/register").send({
+    // The old combined endpoint is gone, and a role in the body is ignored.
+    const old = await request(app).post("/api/auth/register").send({
       role: "ADMIN",
       name: "Mallory",
       email: "mallory@example.com",
       password: PASSWORD,
     });
-    expect(res.status).toBe(400);
-    expect(await prisma.user.count({ where: { role: { not: "ADMIN" } } })).toBe(0);
+    expect(old.status).toBe(404);
+    const admin = await request(app).post("/api/auth/register/admin").send({
+      name: "Mallory",
+      email: "mallory@example.com",
+      password: PASSWORD,
+    });
+    expect(admin.status).toBe(404);
+    const res = await request(app).post("/api/auth/register/reader").send({
+      role: "ADMIN",
+      name: "Mallory",
+      email: "mallory@example.com",
+      password: PASSWORD,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.user.role).toBe("READER");
+    expect(await prisma.user.count({ where: { role: "ADMIN" } })).toBe(1);
   });
 
   it("hashes the password with bcrypt cost 12", async () => {
@@ -135,7 +149,7 @@ describe("login and logout (FR-02)", () => {
     const a = agent();
     const res = await a
       .post("/api/auth/login")
-      .send({ email: " RITA@example.com ", password: PASSWORD });
+      .send({ email: " RITA@example.com ", password: PASSWORD, portal: "reader" });
     expect(res.status).toBe(200);
     expect(res.body.user.email).toBe("rita@example.com");
     expect((await a.get("/api/auth/me")).body.user).not.toBeNull();
@@ -144,10 +158,10 @@ describe("login and logout (FR-02)", () => {
   it("gives the same error for a wrong password and an unknown email", async () => {
     const wrong = await request(app)
       .post("/api/auth/login")
-      .send({ email: "rita@example.com", password: "wrong-password-123" });
+      .send({ email: "rita@example.com", password: "wrong-password-123", portal: "reader" });
     const unknown = await request(app)
       .post("/api/auth/login")
-      .send({ email: "nobody@example.com", password: "wrong-password-123" });
+      .send({ email: "nobody@example.com", password: "wrong-password-123", portal: "reader" });
     expect(wrong.status).toBe(401);
     expect(unknown.status).toBe(401);
     expect(wrong.body).toEqual(unknown.body);
@@ -156,7 +170,9 @@ describe("login and logout (FR-02)", () => {
 
   it("logs out by clearing the cookie", async () => {
     const a = agent();
-    await a.post("/api/auth/login").send({ email: "rita@example.com", password: PASSWORD });
+    await a
+      .post("/api/auth/login")
+      .send({ email: "rita@example.com", password: PASSWORD, portal: "reader" });
     const out = await a.post("/api/auth/logout");
     expect(out.status).toBe(204);
     expect(out.headers["set-cookie"]?.[0]).toMatch(/tpr_session=;/);
@@ -171,7 +187,9 @@ describe("login and logout (FR-02)", () => {
 
   it("logs the session out when the user no longer exists", async () => {
     const a = agent();
-    await a.post("/api/auth/login").send({ email: "rita@example.com", password: PASSWORD });
+    await a
+      .post("/api/auth/login")
+      .send({ email: "rita@example.com", password: PASSWORD, portal: "reader" });
     await prisma.user.deleteMany();
     expect((await a.get("/api/auth/me")).body.user).toBeNull();
   });
@@ -271,11 +289,11 @@ describe("forgot and reset password (FR-04)", () => {
 
     const oldLogin = await request(app)
       .post("/api/auth/login")
-      .send({ email: "rita@example.com", password: PASSWORD });
+      .send({ email: "rita@example.com", password: PASSWORD, portal: "reader" });
     expect(oldLogin.status).toBe(401);
     const newLogin = await request(app)
       .post("/api/auth/login")
-      .send({ email: "rita@example.com", password: newPassword });
+      .send({ email: "rita@example.com", password: newPassword, portal: "reader" });
     expect(newLogin.status).toBe(200);
   });
 
@@ -325,7 +343,7 @@ describe("profile and password (FR-06)", () => {
     expect(ok.status).toBe(200);
     const login = await request(app)
       .post("/api/auth/login")
-      .send({ email: "rita@example.com", password: "another-good-password" });
+      .send({ email: "rita@example.com", password: "another-good-password", portal: "reader" });
     expect(login.status).toBe(200);
   });
 
@@ -341,7 +359,7 @@ describe("request protection (TRD 7.4)", () => {
     const res = await request(app)
       .post("/api/auth/login")
       .set("Origin", "https://evil.example")
-      .send({ email: "rita@example.com", password: PASSWORD });
+      .send({ email: "rita@example.com", password: PASSWORD, portal: "reader" });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe("BAD_ORIGIN");
   });
@@ -351,7 +369,7 @@ describe("request protection (TRD 7.4)", () => {
     const res = await request(app)
       .post("/api/auth/login")
       .set("Origin", ORIGIN)
-      .send({ email: "rita@example.com", password: PASSWORD });
+      .send({ email: "rita@example.com", password: PASSWORD, portal: "reader" });
     expect(res.status).toBe(200);
   });
 

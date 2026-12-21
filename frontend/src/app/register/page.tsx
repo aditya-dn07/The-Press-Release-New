@@ -1,28 +1,49 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { FormShell } from "@/components/FormShell";
+import { redirect } from "next/navigation";
+import { PortalLink, PortalShell } from "@/components/PortalShell";
+import { RegisterForm } from "@/components/RegisterForm";
+import { portals, withNext } from "@/lib/portals";
 import { safeNext } from "@/lib/redirect";
-import { RegisterForm } from "./RegisterForm";
 
-export const metadata: Metadata = { title: "Create an account" };
+export const metadata: Metadata = { title: "Create a reader account", robots: { index: false } };
 
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
   const { role, next } = await searchParams;
   const nextPath = safeNext(next);
+  // Old links to the combined form ("/register?role=publisher") go to the publisher portal.
+  if (role === "publisher") redirect(withNext(portals.publisher.registerHref, nextPath));
   return (
-    <FormShell
-      title="Create an account"
-      intro="Readers can save releases to a shortlist. Publishers can submit releases for review."
-      footer={
+    <PortalShell
+      portal="reader"
+      title="Create a reader account"
+      intro={
+        <p>
+          A free account for people who follow news releases: journalists, researchers and anyone
+          curious. It takes a minute.
+        </p>
+      }
+      benefitsTitle="What you get"
+      benefits={[
+        "A personal shortlist of releases to come back to",
+        "Saved releases on any device once you log in",
+        "No newsletters and no tracking",
+      ]}
+      links={
         <>
-          Already have an account?{" "}
-          <Link href={`/login${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`}>
-            Log in
-          </Link>
+          <PortalLink
+            question="Already have an account?"
+            href={withNext(portals.reader.loginHref, nextPath)}
+            label="Reader login"
+          />
+          <PortalLink
+            question="Want to publish releases?"
+            href={portals.publisher.registerHref}
+            label="Create a publisher account"
+          />
         </>
       }
     >
-      <RegisterForm initialRole={role === "publisher" ? "PUBLISHER" : "READER"} next={nextPath} />
-    </FormShell>
+      <RegisterForm kind="reader" next={nextPath} />
+    </PortalShell>
   );
 }

@@ -33,25 +33,24 @@ const website = z
   )
   .optional();
 
-export const registerSchema = z.discriminatedUnion(
-  "role",
-  [
-    z.object({ role: z.literal("READER"), name, email, password }),
-    z.object({
-      role: z.literal("PUBLISHER"),
-      name,
-      email,
-      password,
-      organisationName: z
-        .string({ error: "Enter your organisation's name" })
-        .trim()
-        .min(limits.organisationName.min, "Enter your organisation's name")
-        .max(limits.organisationName.max, "Organisation name is too long"),
-      organisationWebsite: website,
-    }),
-  ],
-  { error: "Choose whether you are a reader or a publisher" },
-);
+// Each portal has its own register endpoint (PRD 4.1); neither accepts a role.
+export const registerReaderSchema = z.object({ name, email, password });
+
+export const registerPublisherSchema = z.object({
+  name,
+  email,
+  password,
+  organisationName: z
+    .string({ error: "Enter your organisation's name" })
+    .trim()
+    .min(limits.organisationName.min, "Enter your organisation's name")
+    .max(limits.organisationName.max, "Organisation name is too long"),
+  organisationWebsite: website,
+});
+
+/** The login page the request came from. Each role logs in through its own portal. */
+export const PORTALS = ["reader", "publisher", "admin"] as const;
+export type Portal = (typeof PORTALS)[number];
 
 export const loginSchema = z.object({
   email,
@@ -59,6 +58,7 @@ export const loginSchema = z.object({
     .string({ error: "Enter your password" })
     .min(1, "Enter your password")
     .max(limits.password.max),
+  portal: z.enum(PORTALS, { error: "Choose reader, publisher or admin login" }),
 });
 
 export const tokenSchema = z.object({

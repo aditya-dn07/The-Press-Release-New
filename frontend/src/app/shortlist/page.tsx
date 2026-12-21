@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { loginUrl } from "@/lib/portals";
 import { AccentBar } from "@/components/AccentBar";
 import { ButtonLink } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -17,7 +18,7 @@ type Item =
 
 export default async function ShortlistPage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login?next=/shortlist");
+  if (!user) redirect(loginUrl("/shortlist"));
   const { items, max } = await serverGet<{ items: Item[]; max: number }>("/me/shortlist");
 
   return (

@@ -33,7 +33,10 @@ afterAll(async () => {
 });
 
 const login = (email: string, password: string) =>
-  request(app).post("/api/auth/login").set("Origin", ORIGIN).send({ email, password });
+  request(app)
+    .post("/api/auth/login")
+    .set("Origin", ORIGIN)
+    .send({ email, password, portal: "admin" });
 
 describe("admin settings from .env (PRD 3)", () => {
   it("explains each problem in plain English", () => {
@@ -143,14 +146,16 @@ describe("syncAdminAccount", () => {
 });
 
 describe("no API can create, promote or re-password the admin", () => {
-  it("register refuses the ADMIN role", async () => {
-    const res = await request(app).post("/api/auth/register").set("Origin", ORIGIN).send({
+  it("register ignores a role in the body", async () => {
+    const res = await request(app).post("/api/auth/register/publisher").set("Origin", ORIGIN).send({
       role: "ADMIN",
+      organisationName: "Mallory Ltd",
       name: "Mallory",
       email: "mallory@example.com",
       password: PASSWORD,
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(201);
+    expect(res.body.user.role).toBe("PUBLISHER");
     expect(await prisma.user.count({ where: { role: "ADMIN" } })).toBe(1);
   });
 
@@ -169,7 +174,7 @@ describe("no API can create, promote or re-password the admin", () => {
     await a
       .post("/api/auth/login")
       .set("Origin", ORIGIN)
-      .send({ email: adminSettings().email, password: adminSettings().password });
+      .send({ email: adminSettings().email, password: adminSettings().password, portal: "admin" });
     const res = await a
       .post("/api/me/password")
       .set("Origin", ORIGIN)

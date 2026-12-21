@@ -10,6 +10,7 @@ import { requirePublisher, serverGet } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import type { ReleaseListItem, ReleaseStatus } from "@/lib/types";
 import { ReleaseRowActions } from "./ReleaseRowActions";
+import { editReleaseHref } from "@/lib/urls";
 
 export const metadata: Metadata = { title: "Your releases" };
 
@@ -111,7 +112,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                     <div className="min-w-0 space-y-1">
                       <h2 className="text-lg leading-snug sm:text-xl">
                         <Link
-                          href={`/dashboard/releases/${r.id}/edit`}
+                          href={editReleaseHref(r.ref)}
                           className="-my-2.5 inline-block py-2.5 text-navy hover:text-brand"
                         >
                           {r.title || "Untitled draft"}
@@ -131,6 +132,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                     </Notice>
                   )}
                   <ReleaseRowActions
+                    releaseRef={r.ref}
                     id={r.id}
                     title={r.title || "Untitled draft"}
                     status={r.status}

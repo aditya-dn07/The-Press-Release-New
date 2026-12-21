@@ -2,6 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { apiGet } from "@/lib/api";
+import { loginUrl } from "@/lib/portals";
 import type { User } from "@/lib/types";
 
 export const SESSION_COOKIE = "tpr_session";
@@ -34,7 +35,7 @@ export async function serverGet<T>(path: string): Promise<T> {
  */
 export async function requirePublisher(next: string) {
   const user = await getCurrentUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!user) redirect(loginUrl(next, "publisher"));
   if (user.role !== "PUBLISHER" || !user.organisation) redirect("/account");
   return user as User & { organisation: NonNullable<User["organisation"]> };
 }
@@ -42,7 +43,7 @@ export async function requirePublisher(next: string) {
 /** For admin pages: visitors go to log in (and back), other roles to their account page. */
 export async function requireAdmin(next: string) {
   const user = await getCurrentUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!user) redirect(loginUrl(next, "admin"));
   if (user.role !== "ADMIN") redirect("/account");
   return user;
 }

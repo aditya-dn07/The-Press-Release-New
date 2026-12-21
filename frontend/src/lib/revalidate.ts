@@ -7,10 +7,10 @@ import { revalidatePath } from "next/cache";
  * change at once instead of after their 60 s / 300 s cache (TRD 4.2). It only makes Next.js
  * fetch fresh data, so it is harmless if called by anyone.
  */
-export async function refreshPublicPages(slug: string) {
-  if (!/^[a-z0-9-]{1,120}$/.test(slug)) return;
+export async function refreshPublicPages(releasePath: string) {
+  if (!/^\/releases\/[a-z0-9-]{1,200}\/[a-z0-9-]{1,120}$/.test(releasePath)) return;
   revalidatePath("/");
   revalidatePath("/releases");
-  revalidatePath(`/releases/${slug}`);
+  revalidatePath(releasePath);
   revalidatePath("/sitemap.xml");
 }

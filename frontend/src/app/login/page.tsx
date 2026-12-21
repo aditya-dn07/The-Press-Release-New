@@ -1,36 +1,50 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { FormShell } from "@/components/FormShell";
+import { LoginForm } from "@/components/LoginForm";
+import { PortalLink, PortalShell } from "@/components/PortalShell";
+import { portals, withNext } from "@/lib/portals";
 import { safeNext } from "@/lib/redirect";
-import { LoginForm } from "./LoginForm";
 
-export const metadata: Metadata = { title: "Log in" };
+export const metadata: Metadata = { title: "Reader login", robots: { index: false } };
+
+/** Why the visitor was sent here, when a protected page or a Save button sent them. */
+function reason(next: string) {
+  if (/[?&]save=/.test(next))
+    return "Log in, or create a free reader account, to save this release. We will bring you straight back to it.";
+  if (next !== "/")
+    return "Please log in to continue. We will take you back to the page you asked for.";
+  return "Welcome back. Log in to see the releases you have saved.";
+}
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next } = await searchParams;
   const nextPath = safeNext(next);
-  // Sent here by a Save button (FR-21): say why.
-  const savingRelease = /[?&]save=/.test(nextPath);
   return (
-    <FormShell
-      title="Log in"
-      intro={
-        savingRelease
-          ? "Log in, or create a free account, to save this release. We will bring you straight back to it."
-          : "Welcome back. Log in to manage your releases or your saved list."
-      }
-      footer={
+    <PortalShell
+      portal="reader"
+      title="Reader login"
+      intro={<p>{reason(nextPath)}</p>}
+      benefitsTitle="With a free reader account"
+      benefits={[
+        "Save releases to your shortlist and read them later",
+        "Keep up to 500 releases in one place",
+        "Reading and searching never need an account",
+      ]}
+      links={
         <>
-          New here?{" "}
-          <Link
-            href={`/register${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`}
-          >
-            Create an account
-          </Link>
+          <PortalLink
+            question="New here?"
+            href={withNext(portals.reader.registerHref, nextPath)}
+            label="Create a reader account"
+          />
+          <PortalLink
+            question="Publishing a release?"
+            href={portals.publisher.loginHref}
+            label="Publisher login"
+          />
         </>
       }
     >
-      <LoginForm next={nextPath} />
-    </FormShell>
+      <LoginForm portal="reader" next={nextPath} />
+    </PortalShell>
   );
 }

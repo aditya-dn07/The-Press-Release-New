@@ -1,21 +1,27 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/Button";
+import { Button, ButtonLink } from "@/components/Button";
 import { Field, Input } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { apiSend } from "@/lib/api";
+import { portals } from "@/lib/portals";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ portal }: { portal: "reader" | "publisher" }) {
   const [sent, setSent] = useState<string | null>(null);
   const { formRef, messageRef, submitting, errors, submit, clearField } = useApiForm();
 
   if (sent)
     return (
-      <Notice tone="success" title="Check your email">
-        {sent}
-      </Notice>
+      <div className="space-y-4">
+        <Notice tone="success" title="Check your email">
+          {sent}
+        </Notice>
+        <ButtonLink href={portals[portal].loginHref} variant="secondary">
+          Back to {portals[portal].label}
+        </ButtonLink>
+      </div>
     );
 
   return (

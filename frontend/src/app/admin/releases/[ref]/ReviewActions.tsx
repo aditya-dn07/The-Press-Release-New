@@ -7,6 +7,10 @@ import { Button } from "@/components/Button";
 import { Field, Textarea } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { apiSend } from "@/lib/api";
+import { publicReleaseHref } from "@/lib/urls";
+
+type PathParts = { slug: string | null; organisation: { slug: string } };
+const pathOf = (r: PathParts) => (r.slug ? publicReleaseHref(r.organisation.slug, r.slug) : "");
 import { refreshPublicPages } from "@/lib/revalidate";
 import { useApiForm } from "@/lib/useApiForm";
 import type { ReleaseStatus } from "@/lib/types";
@@ -47,12 +51,12 @@ function ReasonForm({
         }
         setConfirming(false);
         void submit(async () => {
-          const { release } = await apiSend<{ release: { slug: string } }>(
+          const { release } = await apiSend<{ release: PathParts }>(
             "POST",
             `/admin/releases/${id}/${kind}`,
             { reason },
           );
-          if (kind === "unpublish") await refreshPublicPages(release.slug);
+          if (kind === "unpublish") await refreshPublicPages(pathOf(release));
           onDone();
         });
       }}
@@ -117,13 +121,14 @@ function ReasonForm({
 /** The decision panel on the review page (FR-41, FR-43, FR-44). */
 export function ReviewActions({
   id,
-  slug,
+  publicPath,
   status,
   featured,
   organisationVerified,
 }: {
   id: string;
-  slug: string;
+  /** The public page, once the release has been published. */
+  publicPath: string | null;
   status: ReleaseStatus;
   featured: boolean;
   organisationVerified: boolean;
@@ -165,11 +170,11 @@ export function ReviewActions({
           onClick={() =>
             void submitApprove(
               async () => {
-                const { release } = await apiSend<{ release: { slug: string } }>(
+                const { release } = await apiSend<{ release: PathParts }>(
                   "POST",
                   `/admin/releases/${id}/approve`,
                 );
-                await refreshPublicPages(release.slug);
+                await refreshPublicPages(pathOf(release));
                 router.push("/admin?done=approved");
                 router.refresh();
               },
@@ -197,9 +202,7 @@ export function ReviewActions({
     return (
       <div className="space-y-6">
         <div aria-live="polite">{message && <Notice tone="success" title={message} />}</div>
-        <p>
-          <Link href={`/releases/${slug}`}>Open the public page</Link>
-        </p>
+        <p>{publicPath && <Link href={publicPath}>Open the public page</Link>}</p>
         <div className="space-y-2">
           <p className="text-sm text-muted">
             {isFeatured
@@ -221,7 +224,7 @@ export function ReviewActions({
                   await apiSend("POST", `/admin/releases/${id}/feature`, {
                     featured: !isFeatured,
                   });
-                  await refreshPublicPages(slug);
+                  if (publicPath) await refreshPublicPages(publicPath);
                   setMessage(
                     isFeatured ? "Removed from the homepage." : "Featured on the homepage.",
                   );

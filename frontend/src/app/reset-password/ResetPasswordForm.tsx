@@ -7,9 +7,16 @@ import { Field } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { PasswordInput } from "@/components/PasswordInput";
 import { apiSend } from "@/lib/api";
+import { portals } from "@/lib/portals";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 
-export function ResetPasswordForm({ token }: { token: string }) {
+export function ResetPasswordForm({
+  token,
+  portal,
+}: {
+  token: string;
+  portal: "reader" | "publisher";
+}) {
   const [done, setDone] = useState<string | null>(null);
   const { formRef, messageRef, submitting, errors, submit, clearField } = useApiForm();
 
@@ -17,7 +24,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     return (
       <div className="space-y-5">
         <Notice tone="success" title={done} />
-        <ButtonLink href="/login">Log in</ButtonLink>
+        <ButtonLink href={portals[portal].loginHref}>Go to {portals[portal].label}</ButtonLink>
       </div>
     );
   }
@@ -44,7 +51,9 @@ export function ResetPasswordForm({ token }: { token: string }) {
       {errors.message && (
         <div ref={messageRef} tabIndex={-1}>
           <Notice tone="error" title={errors.message}>
-            {tokenProblem && <Link href="/forgot-password">Ask for a new link</Link>}
+            {tokenProblem && (
+              <Link href={`/forgot-password?portal=${portal}`}>Ask for a new link</Link>
+            )}
           </Notice>
         </div>
       )}

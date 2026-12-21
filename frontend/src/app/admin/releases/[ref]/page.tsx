@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Badge, Tag } from "@/components/Badge";
 import { Card } from "@/components/Card";
 import { Eyebrow } from "@/components/Eyebrow";
@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import { requireAdmin, serverGet } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import type { AdminRelease, ReviewDecision } from "@/lib/types";
+import { publicReleaseHref, reviewReleaseHref } from "@/lib/urls";
 import { ReviewActions } from "./ReviewActions";
 
 export const metadata: Metadata = { title: "Review release" };
@@ -21,16 +22,20 @@ const decisionLabel: Record<ReviewDecision, string> = {
 
 const orgStatusLabel = { PENDING: "Pending", VERIFIED: "Verified", SUSPENDED: "Suspended" };
 
-export default async function AdminReleasePage({ params }: PageProps<"/admin/releases/[id]">) {
-  const { id } = await params;
-  await requireAdmin(`/admin/releases/${id}`);
+export default async function AdminReleasePage({ params }: PageProps<"/admin/releases/[ref]">) {
+  const { ref } = await params;
+  await requireAdmin(reviewReleaseHref(ref));
+  // Looked up by the code at the end of the address; the title part may be out of date.
   let release: AdminRelease;
   try {
-    ({ release } = await serverGet<{ release: AdminRelease }>(`/admin/releases/${id}`));
+    ({ release } = await serverGet<{ release: AdminRelease }>(
+      `/admin/releases/${encodeURIComponent(ref)}`,
+    ));
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
+  if (ref !== release.ref) redirect(reviewReleaseHref(release.ref));
   const org = release.organisation;
 
   return (
@@ -70,7 +75,7 @@ export default async function AdminReleasePage({ params }: PageProps<"/admin/rel
               <h2 className="text-xl">Decision</h2>
               <ReviewActions
                 id={release.id}
-                slug={release.slug}
+                publicPath={release.slug ? publicReleaseHref(org.slug, release.slug) : null}
                 status={release.status}
                 featured={release.featured}
                 organisationVerified={org.status === "VERIFIED"}

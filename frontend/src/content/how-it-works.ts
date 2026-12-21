@@ -26,7 +26,7 @@ export const howItWorks: PageContent = {
           p: "Register your organisation, prepare a draft in your publisher dashboard and submit it for editorial review. Our team verifies each new organisation before its first release can be submitted.",
         },
       ],
-      link: { href: "/register?role=publisher", label: "Register as a publisher" },
+      link: { href: "/publisher/register", label: "Register as a publisher" },
     },
     {
       eyebrow: "03 / Publish",

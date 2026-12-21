@@ -4,12 +4,14 @@ import { requireRole } from "../middleware/auth.js";
 import { AppError } from "../middleware/error.js";
 import { validateBody } from "../middleware/validate.js";
 import { isOwnImageUrl } from "../services/image.service.js";
+import { releaseRef } from "../services/slug.js";
 import {
   STATUSES,
   createRelease,
   deleteDraft,
   duplicateRelease,
   findOwnRelease,
+  resolveReleaseId,
   submitRelease,
   toPublisherRelease,
   updateRelease,
@@ -66,7 +68,7 @@ organisationRouter.patch("/", validateBody(organisationSchema), async (req, res)
   res.json({ organisation });
 });
 
-// ── /api/releases (own releases) ─────────────────────────────────────────────────────────────
+// ── /api/releases (own releases; :id is the id or the "{title-slug}-{code}" reference) ─────────────────────────────────────────────────────────────
 
 export const releaseRouter = Router();
 releaseRouter.use(requireRole("PUBLISHER"));
@@ -80,6 +82,8 @@ releaseRouter.get("/", async (req, res) => {
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
+        code: true,
+        slug: true,
         title: true,
         status: true,
         wordCount: true,
@@ -104,6 +108,7 @@ releaseRouter.get("/", async (req, res) => {
   res.json({
     items: items.map(({ reviews, ...r }) => ({
       ...r,
+      ref: releaseRef(r.title, r.code),
       rejectionReason: r.status === "REJECTED" ? (reviews[0]?.reason ?? null) : null,
     })),
     counts,
@@ -116,7 +121,10 @@ releaseRouter.post("/", validateBody(releaseSchema), async (req, res) => {
 });
 
 releaseRouter.get("/:id", async (req, res) => {
-  const release = await findOwnRelease(ownOrganisation(req).id, req.params.id);
+  const release = await findOwnRelease(
+    ownOrganisation(req).id,
+    await resolveReleaseId(req.params.id),
+  );
   res.json({ release: toPublisherRelease(release) });
 });
 
@@ -124,13 +132,17 @@ releaseRouter.patch(
   "/:id",
   validateBody(releaseSchema),
   async (req: Request<{ id: string }>, res) => {
-    const release = await updateRelease(ownOrganisation(req).id, req.params.id, req.body);
+    const release = await updateRelease(
+      ownOrganisation(req).id,
+      await resolveReleaseId(req.params.id),
+      req.body,
+    );
     res.json({ release: toPublisherRelease(release) });
   },
 );
 
 releaseRouter.delete("/:id", async (req, res) => {
-  await deleteDraft(ownOrganisation(req).id, req.params.id);
+  await deleteDraft(ownOrganisation(req).id, await resolveReleaseId(req.params.id));
   res.status(204).end();
 });
 
@@ -138,13 +150,16 @@ releaseRouter.post("/:id/submit", async (req, res) => {
   const user = req.user!;
   const release = await submitRelease(
     { emailVerified: user.emailVerified, organisation: ownOrganisation(req) },
-    req.params.id,
+    await resolveReleaseId(req.params.id),
     req.body?.declaration,
   );
   res.json({ release: toPublisherRelease(release) });
 });
 
 releaseRouter.post("/:id/duplicate", async (req, res) => {
-  const release = await duplicateRelease(ownOrganisation(req).id, req.params.id);
+  const release = await duplicateRelease(
+    ownOrganisation(req).id,
+    await resolveReleaseId(req.params.id),
+  );
   res.status(201).json({ release: toPublisherRelease(release) });
 });

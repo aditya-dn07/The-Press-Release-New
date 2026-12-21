@@ -35,7 +35,12 @@ export type Organisation = {
 /** A release as its publisher sees it (GET /api/releases/:id). */
 export type Release = {
   id: string;
-  slug: string;
+  /** Public slug: null until first publication. */
+  slug: string | null;
+  /** Short unique code; `ref` is "{title-slug}-{code}" for dashboard and admin addresses. */
+  code: string;
+  ref: string;
+  organisation: { slug: string };
   status: ReleaseStatus;
   editable: boolean;
   rejectionReason: string | null;
@@ -75,6 +80,9 @@ export type ReleaseListItem = Pick<
   | "submittedAt"
   | "publishedAt"
 > & {
+  code: string;
+  ref: string;
+  slug: string | null;
   industry: { name: string };
   region: { name: string };
   rejectionReason: string | null;
@@ -112,7 +120,9 @@ export type AdminRelease = Omit<Release, "editable" | "rejectionReason"> & {
 /** One row of an admin release list (GET /api/admin/releases). */
 export type AdminReleaseListItem = {
   id: string;
-  slug: string;
+  code: string;
+  ref: string;
+  slug: string | null;
   title: string;
   status: ReleaseStatus;
   featured: boolean;
@@ -122,7 +132,7 @@ export type AdminReleaseListItem = {
   updatedAt: string;
   industry: { name: string };
   region: { name: string };
-  organisation: { id: string; name: string; status: OrganisationStatus };
+  organisation: { id: string; name: string; slug: string; status: OrganisationStatus };
 };
 
 /** One row of the admin organisations list (GET /api/admin/organisations). */
@@ -150,7 +160,7 @@ export type ReleaseCardData = {
   city: string | null;
   industry: { name: string; slug: string };
   region: { name: string; slug: string };
-  organisation: { name: string };
+  organisation: { name: string; slug: string };
 };
 
 export type Paged<T> = {
@@ -181,5 +191,5 @@ export type PublicRelease = {
   isDemo: boolean;
   industry: { name: string; slug: string };
   region: { name: string; slug: string };
-  organisation: { name: string; logoUrl: string | null; website: string | null };
+  organisation: { name: string; slug: string; logoUrl: string | null; website: string | null };
 };

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AccentBar } from "@/components/AccentBar";
 import { Badge } from "@/components/Badge";
 import { Card } from "@/components/Card";
@@ -10,6 +10,7 @@ import { ReleaseForm } from "@/components/ReleaseForm";
 import { ApiError } from "@/lib/api";
 import { requirePublisher, serverGet } from "@/lib/auth";
 import type { Release, ReleaseStatus } from "@/lib/types";
+import { editReleaseHref, publicReleaseHref } from "@/lib/urls";
 import { ReleaseRowActions } from "../../../ReleaseRowActions";
 import { releaseFormProps } from "../../../releaseFormProps";
 
@@ -27,17 +28,22 @@ const lockedText: Partial<Record<ReleaseStatus, string>> = {
 export default async function EditReleasePage({
   params,
   searchParams,
-}: PageProps<"/dashboard/releases/[id]/edit">) {
-  const { id } = await params;
+}: PageProps<"/dashboard/releases/[ref]/edit">) {
+  const { ref } = await params;
   const query = await searchParams;
-  const user = await requirePublisher(`/dashboard/releases/${id}/edit`);
+  const user = await requirePublisher(editReleaseHref(ref));
 
+  // Looked up by the code at the end of the address; the title part may be out of date.
   let release: Release;
   try {
-    ({ release } = await serverGet<{ release: Release }>(`/releases/${id}`));
+    ({ release } = await serverGet<{ release: Release }>(`/releases/${encodeURIComponent(ref)}`));
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
+  }
+  // An old title or an id in the address: move to the current readable address.
+  if (ref !== release.ref) {
+    redirect(`${editReleaseHref(release.ref)}${query.duplicated ? "?duplicated=1" : ""}`);
   }
 
   return (
@@ -84,13 +90,19 @@ function ReadOnlyRelease({ release: r }: { release: Release }) {
   return (
     <div className="space-y-6">
       <Notice tone="info">{lockedText[r.status]}</Notice>
-      <ReleaseRowActions id={r.id} title={r.title} status={r.status} showOpen={false} />
+      <ReleaseRowActions
+        id={r.id}
+        releaseRef={r.ref}
+        title={r.title}
+        status={r.status}
+        showOpen={false}
+      />
       <Card className="p-6 sm:p-8">
-        <ReleaseArticle release={r} headingLevel={2} />
+        <ReleaseArticle release={{ ...r, organisation: undefined }} headingLevel={2} />
       </Card>
-      {r.status === "PUBLISHED" && (
+      {r.status === "PUBLISHED" && r.slug && (
         <p>
-          <Link href={`/releases/${r.slug}`}>See the public page</Link> ·{" "}
+          <Link href={publicReleaseHref(r.organisation.slug, r.slug)}>See the public page</Link> ·{" "}
           <Link href="/contact?topic=unpublish">Ask us to unpublish it</Link>
         </p>
       )}

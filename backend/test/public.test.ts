@@ -53,8 +53,13 @@ async function release(
       publishedAt:
         data.publishedAt ?? ((data.status ?? "PUBLISHED") === "PUBLISHED" ? new Date() : null),
     },
+    include: { organisation: { select: { slug: true } } },
   });
 }
+
+/** GET the public page of a release: /api/public/releases/{organisation}/{slug}. */
+const page = (r: { slug: string | null; organisation: { slug: string } }) =>
+  request(app).get(`/api/public/releases/${r.organisation.slug}/${r.slug}`);
 
 const list = (query = "") => request(app).get(`/api/public/releases${query}`);
 const titles = (res: request.Response) => res.body.items.map((i: { title: string }) => i.title);
@@ -99,9 +104,9 @@ describe("publicReleaseWhere (TRD 6)", () => {
     expect(res.body).toMatchObject({ page: 1, pageSize: 12, total: 1, totalPages: 1 });
 
     // The same rule applies to the release page, featured list and sitemap.
-    expect((await request(app).get(`/api/public/releases/${visible.slug}`)).status).toBe(200);
-    expect((await request(app).get(`/api/public/releases/${fromSuspended.slug}`)).status).toBe(404);
-    expect((await request(app).get(`/api/public/releases/${demo.slug}`)).status).toBe(404);
+    expect((await page(visible)).status).toBe(200);
+    expect((await page(fromSuspended)).status).toBe(404);
+    expect((await page(demo)).status).toBe(404);
     expect((await request(app).get("/api/public/featured")).body.items).toEqual([]);
     const sitemap = await request(app).get("/api/public/sitemap");
     expect(sitemap.body.releases.map((r: { slug: string }) => r.slug)).toEqual([visible.slug]);
@@ -109,21 +114,19 @@ describe("publicReleaseWhere (TRD 6)", () => {
     // With SHOW_DEMO_CONTENT=true demo releases appear (but stay out of the sitemap).
     env.SHOW_DEMO_CONTENT = true;
     expect(titles(await list())).toContain("Demo release");
-    expect((await request(app).get(`/api/public/releases/${demo.slug}`)).body.release.isDemo).toBe(
-      true,
-    );
+    expect((await page(demo)).body.release.isDemo).toBe(true);
     expect((await request(app).get("/api/public/sitemap")).body.releases).toHaveLength(1);
   });
 
   it("hides a release as soon as its organisation is suspended", async () => {
     const pub = await makePublisher();
     const r = await release(pub.organisation.id);
-    expect((await request(app).get(`/api/public/releases/${r.slug}`)).status).toBe(200);
+    expect((await page(r)).status).toBe(200);
     await prisma.organisation.update({
       where: { id: pub.organisation.id },
       data: { status: "SUSPENDED" },
     });
-    expect((await request(app).get(`/api/public/releases/${r.slug}`)).status).toBe(404);
+    expect((await page(r)).status).toBe(404);
   });
 });
 
@@ -226,7 +229,7 @@ describe("release page and featured (FR-12, FR-44)", () => {
     for (let i = 0; i < 4; i++) await release(org, { title: `Related ${i}` });
     await release(org, { title: "Other industry", industry: "education" });
     await release(org, { title: "Related but draft", status: "DRAFT" });
-    const res = await request(app).get(`/api/public/releases/${main.slug}`);
+    const res = await page(main);
     expect(res.status).toBe(200);
     expect(res.body.release).toMatchObject({
       title: "Main release",
@@ -239,7 +242,9 @@ describe("release page and featured (FR-12, FR-44)", () => {
       expect(r.title).toMatch(/^Related \d$/);
       expect(r.industry.slug).toBe("technology-and-software");
     }
-    expect((await request(app).get("/api/public/releases/no-such-release")).status).toBe(404);
+    expect(
+      (await request(app).get("/api/public/releases/no-such-org/no-such-release")).status,
+    ).toBe(404);
   });
 
   it("lists featured published releases only", async () => {

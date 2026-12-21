@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { publicReleasePath, releaseRef } from "./slug.js";
 
 // One function per message (TRD section 10): verify email, reset password, release approved,
 // release rejected, organisation verified and contact message.
@@ -98,13 +99,26 @@ ${
   return { html, text };
 }
 
-export function sendVerifyEmail(to: { email: string; name: string }, token: string) {
-  const url = `${env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(token)}`;
+/** Reader and publisher accounts log in through different pages (PRD 4.1). */
+export type AccountPortal = "reader" | "publisher";
+const portalLogin = (portal: AccountPortal) =>
+  portal === "publisher"
+    ? { name: "Publisher login", url: `${env.FRONTEND_URL}/publisher/login` }
+    : { name: "Reader login", url: `${env.FRONTEND_URL}/login` };
+
+export function sendVerifyEmail(
+  to: { email: string; name: string },
+  token: string,
+  portal: AccountPortal = "reader",
+) {
+  const url = `${env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(token)}&portal=${portal}`;
+  const login = portalLogin(portal);
   const { html, text } = layout(
     "Confirm your email address",
     [
       `Hi ${to.name},`,
       "Please confirm your email address to finish setting up your account. The link is valid for 24 hours.",
+      `When you come back, log in through ${login.name}: ${login.url}`,
       "If you did not create an account, you can ignore this email.",
     ],
     { label: "Confirm email address", url },
@@ -112,13 +126,19 @@ export function sendVerifyEmail(to: { email: string; name: string }, token: stri
   return deliver({ to, subject: "Confirm your email address", html, text });
 }
 
-export function sendResetPassword(to: { email: string; name: string }, token: string) {
-  const url = `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
+export function sendResetPassword(
+  to: { email: string; name: string },
+  token: string,
+  portal: AccountPortal = "reader",
+) {
+  const url = `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}&portal=${portal}`;
+  const login = portalLogin(portal);
   const { html, text } = layout(
     "Reset your password",
     [
       `Hi ${to.name},`,
       "We received a request to reset your password. The link is valid for 1 hour and can be used once.",
+      `After that, log in through ${login.name}: ${login.url}`,
       "If you did not ask for this, you can ignore this email; your password will not change.",
     ],
     { label: "Choose a new password", url },
@@ -128,8 +148,11 @@ export function sendResetPassword(to: { email: string; name: string }, token: st
 
 type Recipient = { email: string; name: string };
 
-export function sendReleaseApproved(to: Recipient, release: { title: string; slug: string }) {
-  const url = `${env.FRONTEND_URL}/releases/${encodeURIComponent(release.slug)}`;
+export function sendReleaseApproved(
+  to: Recipient,
+  release: { title: string; slug: string; organisationSlug: string },
+) {
+  const url = `${env.FRONTEND_URL}${publicReleasePath(release.organisationSlug, release.slug)}`;
   const { html, text } = layout(
     "Your release is published",
     [
@@ -143,10 +166,10 @@ export function sendReleaseApproved(to: Recipient, release: { title: string; slu
 
 export function sendReleaseRejected(
   to: Recipient,
-  release: { id: string; title: string },
+  release: { code: string; title: string },
   reason: string,
 ) {
-  const url = `${env.FRONTEND_URL}/dashboard/releases/${encodeURIComponent(release.id)}/edit`;
+  const url = `${env.FRONTEND_URL}/dashboard/releases/${releaseRef(release.title, release.code)}/edit`;
   const { html, text } = layout(
     "Your release needs changes",
     [
@@ -167,6 +190,7 @@ export function sendOrganisationVerified(to: Recipient, organisation: { name: st
     [
       `Hi ${to.name},`,
       `${organisation.name} is now verified on The Press Release. You can submit releases for review.`,
+      `Log in through Publisher login: ${env.FRONTEND_URL}/publisher/login`,
     ],
     { label: "Go to your dashboard", url },
   );

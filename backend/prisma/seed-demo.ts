@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../src/db/prisma.js";
 import type { Prisma } from "../src/generated/prisma/client.js";
 import { renderBody } from "../src/services/richtext.service.js";
-import { slugify } from "../src/services/slug.js";
+import { releaseSlugBase, slugify } from "../src/services/slug.js";
 import { demoReleases } from "../seed-data/demo-releases.js";
 import { markdownToDoc } from "../seed-data/markdown.js";
 
@@ -76,7 +76,10 @@ async function main() {
       featured: Boolean(demo.featured),
       featuredAt: demo.featured ? new Date(Date.now() - demo.daysAgo * DAY) : null,
     };
-    const existing = await prisma.release.findUnique({ where: { slug: demo.slug } });
+    // One demo release per demo organisation; its public slug is fixed once created.
+    const existing = await prisma.release.findFirst({
+      where: { organisationId: org.id, isDemo: true },
+    });
     if (existing) {
       await prisma.release.update({ where: { id: existing.id }, data });
     } else {
@@ -84,7 +87,8 @@ async function main() {
       await prisma.release.create({
         data: {
           ...data,
-          slug: demo.slug,
+          slug: releaseSlugBase(demo.title),
+          legacySlug: demo.slug,
           organisationId: org.id,
           status: "PUBLISHED",
           isDemo: true,

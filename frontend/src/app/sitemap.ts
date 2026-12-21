@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/config";
 import { LIST_REVALIDATE, loadPublic } from "@/lib/public";
+import { publicReleaseHref } from "@/lib/urls";
 
 export const revalidate = 3600;
 
@@ -18,15 +19,14 @@ const staticPaths = [
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const res = await loadPublic<{ releases: { slug: string; updatedAt: string }[] }>(
-    "/public/sitemap",
-    LIST_REVALIDATE,
-  );
+  const res = await loadPublic<{
+    releases: { slug: string; updatedAt: string; organisation: { slug: string } }[];
+  }>("/public/sitemap", LIST_REVALIDATE);
   return [
     ...staticPaths.map((path) => ({ url: `${siteUrl}${path}` })),
     ...(res.ok
       ? res.data.releases.map((r) => ({
-          url: `${siteUrl}/releases/${r.slug}`,
+          url: `${siteUrl}${publicReleaseHref(r.organisation.slug, r.slug)}`,
           lastModified: r.updatedAt,
         }))
       : []),

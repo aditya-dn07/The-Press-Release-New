@@ -49,8 +49,12 @@ One account has exactly one role. A person who wants to be both a reader and a p
 Requirement IDs (FR-xx) are used by the milestones in the TRD.
 
 ### 4.1 Accounts (all roles)
-- **FR-01** Register with email and password. The form asks "I am a: Reader / Publisher". Publishers also enter an organisation name and website.
-- **FR-02** Log in and log out. Session lasts 7 days.
+- **FR-01** Register with email and password. Each role has its own portal, so there is no "I am a reader or publisher" choice:
+  - **Reader:** `/login` and `/register` (name, email, password).
+  - **Publisher:** `/publisher/login` and `/publisher/register` (name, organisation name, website, email, password).
+  - **Admin:** `/admin/login` only. No registration, no password reset, and not linked from the public header or footer.
+  Each portal page has its own heading, short copy, a short benefits list and its own colour accent (reader: blue tint, publisher: navy, admin: grey with a lock badge), plus cross links such as "Publishing a release? Publisher login".
+- **FR-02** Log in and log out. Session lasts 7 days. A reader or publisher who logs in through the other portal is told, only after the password is checked, "This is a publisher account, please use Publisher login" (or the reverse), with a link. The admin portal only ever says the email or password is incorrect, and has a stricter attempt limit. Protected pages send visitors to the right login and back: `/dashboard` to Publisher login, `/shortlist` and `/account` to Reader login, `/admin` to Admin login. Forgot and reset password pages are shared and link back to the right portal.
 - **FR-03** Email verification link after registration. The user can ask for the link to be sent again.
 - **FR-04** Forgot password and reset password by email link (link valid for 1 hour, single use).
 - **FR-05** Password minimum 10 characters. Rate limits on login, register and reset.
@@ -61,7 +65,7 @@ Acceptance: a new user can register, verify, log out, log in, and reset their pa
 ### 4.2 Public site
 - **FR-10 Homepage:** hero with a short product description, featured releases, latest releases, browse-by-industry links, call to action for publishers.
 - **FR-11 Archive** (`/releases`): list of published releases as cards (image, title, summary, organisation, industry, region, date). Search box, filters for **industry**, **region** and **date range**, sort by newest or oldest, pagination (12 per page). Filters live in the URL so results can be shared.
-- **FR-12 Release page** (`/releases/{slug}`): title, organisation name and logo, byline, published date, industry and region, cover image, rich text body, contact details for media enquiries, boilerplate ("About the organisation"), Save button, Share (copy link), Print. Related releases (same industry).
+- **FR-12 Release page** (`/releases/{organisation-slug}/{title-slug}`, for example `/releases/kiwi-widgets-ltd/kiwi-widgets-opens-a-new-factory`; addresses used before December 2026, `/releases/{slug}`, redirect permanently to the new one): title, organisation name and logo, byline, published date, industry and region, cover image, rich text body, contact details for media enquiries, boilerplate ("About the organisation"), Save button, Share (copy link), Print. Related releases (same industry).
 - **FR-13 SEO:** page titles and descriptions, Open Graph tags, `sitemap.xml`, `robots.txt`, canonical URLs. Demo releases are marked `noindex`.
 - **FR-14 Empty and error states:** friendly messages for no results, 404, and "backend waking up" (hosted free tier can be slow on first request).
 - **FR-15 Contact form** sends a message to the site owner's email. Spam protection: hidden honeypot field and rate limit.
@@ -153,7 +157,7 @@ Rules:
 2. A **Pending** release is locked. The publisher cannot edit it (prevents changes after review started).
 3. A **Published** release cannot be edited by the publisher. Corrections go through admin (unpublish, publisher fixes, resubmit as a new draft copy: "Duplicate as draft" is available on Withdrawn and Published releases).
 4. Only an admin can publish, reject, unpublish or feature.
-5. `publishedAt` is set on approval and never changes. The slug never changes after first publication.
+5. `publishedAt` is set on approval and never changes. The public address is made on first publication from the organisation slug and the title (lowercase, accents removed, at most 60 characters cut at a word, `-2`, `-3` if the organisation already used it) and never changes after that, even if the title or organisation name changes. The published date is shown on the page and in structured data, not in the address. Publisher and admin pages use `{title-slug}-{code}` (an 8 character code), never internal ids.
 
 ## 6. Release content
 

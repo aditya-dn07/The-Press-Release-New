@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { loginUrl } from "@/lib/portals";
 import { AccentBar } from "@/components/AccentBar";
 import { Card } from "@/components/Card";
 import { Eyebrow } from "@/components/Eyebrow";
@@ -19,7 +20,7 @@ const orgStatusLabel = {
 
 export default async function AccountPage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login?next=/account");
+  if (!user) redirect(loginUrl("/account"));
 
   return (
     <div className="page-container py-10 sm:py-16">

@@ -15,6 +15,7 @@ export default function robots(): MetadataRoute.Robots {
         "/shortlist",
         "/login",
         "/register",
+        "/publisher/",
         "/verify-email",
         "/forgot-password",
         "/reset-password",

@@ -8,12 +8,18 @@ import { Notice } from "@/components/Notice";
 import { PasswordInput } from "@/components/PasswordInput";
 import { useSession } from "@/components/SessionProvider";
 import { apiSend } from "@/lib/api";
+import { portals, withNext, type Portal } from "@/lib/portals";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 
-export function LoginForm({ next }: { next: string }) {
+/** Login form for one portal. `next` is where to go afterwards (already checked as same-site). */
+export function LoginForm({ portal, next }: { portal: Portal; next: string }) {
   const router = useRouter();
   const { refresh } = useSession();
   const { formRef, messageRef, submitting, errors, submit, clearField } = useApiForm();
+  // A reader or publisher who used the other portal is told which one to use (after the
+  // password was checked by the backend), with a link that keeps the return address.
+  const rightPortal = errors.fields.portal as "reader" | "publisher" | undefined;
+  const destination = next === "/" ? portals[portal].home : next;
 
   return (
     <form
@@ -24,16 +30,25 @@ export function LoginForm({ next }: { next: string }) {
         e.preventDefault();
         const values = formValues(e.currentTarget);
         void submit(async () => {
-          await apiSend("POST", "/auth/login", values);
+          await apiSend("POST", "/auth/login", { ...values, portal });
           await refresh();
-          router.push(next);
+          router.push(destination);
           router.refresh();
         });
       }}
     >
       {errors.message && (
         <div ref={messageRef} tabIndex={-1}>
-          <Notice tone="error" title={errors.message} />
+          <Notice tone="error" title={errors.message}>
+            {rightPortal && portals[rightPortal] && (
+              <Link
+                href={withNext(portals[rightPortal].loginHref, next)}
+                className="inline-flex min-h-11 items-center font-semibold"
+              >
+                Go to {portals[rightPortal].label}
+              </Link>
+            )}
+          </Notice>
         </div>
       )}
 
@@ -43,7 +58,7 @@ export function LoginForm({ next }: { next: string }) {
             id={id}
             name="email"
             type="email"
-            autoComplete="email"
+            autoComplete={portal === "admin" ? "username" : "email"}
             inputMode="email"
             aria-describedby={describedBy}
             invalid={invalid}
@@ -69,9 +84,14 @@ export function LoginForm({ next }: { next: string }) {
         <Button type="submit" disabled={submitting} aria-busy={submitting}>
           {submitting ? "Logging in…" : "Log in"}
         </Button>
-        <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-sm">
-          Forgot your password?
-        </Link>
+        {portal !== "admin" && (
+          <Link
+            href={`/forgot-password?portal=${portal}`}
+            className="inline-flex min-h-11 items-center text-sm"
+          >
+            Forgot your password?
+          </Link>
+        )}
       </div>
     </form>
   );

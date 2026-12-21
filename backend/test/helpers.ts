@@ -62,8 +62,7 @@ export async function registerReader(
   a = agent(),
   overrides: Partial<{ email: string; name: string; password: string }> = {},
 ) {
-  const res = await a.post("/api/auth/register").send({
-    role: "READER",
+  const res = await a.post("/api/auth/register/reader").send({
     name: "Rita Reader",
     email: "rita@example.com",
     password: PASSWORD,
@@ -73,8 +72,7 @@ export async function registerReader(
 }
 
 export async function registerPublisher(a = agent(), email = "paul@example.com") {
-  const res = await a.post("/api/auth/register").send({
-    role: "PUBLISHER",
+  const res = await a.post("/api/auth/register/publisher").send({
     name: "Paul Publisher",
     email,
     password: PASSWORD,

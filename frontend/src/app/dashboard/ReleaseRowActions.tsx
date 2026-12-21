@@ -6,15 +6,19 @@ import { useState } from "react";
 import { Button, buttonClass } from "@/components/Button";
 import { ApiError, apiSend } from "@/lib/api";
 import type { Release, ReleaseStatus } from "@/lib/types";
+import { editReleaseHref } from "@/lib/urls";
 
 /** Edit or view, duplicate as draft, and delete (drafts only, with a confirmation step). */
 export function ReleaseRowActions({
   id,
+  releaseRef,
   title,
   status,
   showOpen = true,
 }: {
   id: string;
+  /** "{title-slug}-{code}" for the edit page address. */
+  releaseRef: string;
   title: string;
   status: ReleaseStatus;
   showOpen?: boolean;
@@ -34,7 +38,7 @@ export function ReleaseRowActions({
           "POST",
           `/releases/${id}/duplicate`,
         );
-        router.push(`/dashboard/releases/${release.id}/edit?duplicated=1`);
+        router.push(`${editReleaseHref(release.ref)}?duplicated=1`);
       } else {
         await apiSend("DELETE", `/releases/${id}`);
         router.push("/dashboard?deleted=1");
@@ -73,7 +77,7 @@ export function ReleaseRowActions({
   return (
     <div className="flex flex-wrap items-center gap-3">
       {showOpen && (
-        <Link href={`/dashboard/releases/${id}/edit`} className={buttonClass("secondary")}>
+        <Link href={editReleaseHref(releaseRef)} className={buttonClass("secondary")}>
           {editable ? "Edit" : "View"}
           <span className="sr-only"> {title}</span>
         </Link>

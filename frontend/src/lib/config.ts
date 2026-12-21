@@ -20,8 +20,8 @@ export const mainNav = [
   { href: "/pricing", label: "Pricing" },
 ] as const;
 
-/** Where "Publish" sends a visitor: registration with the publisher option chosen. */
-export const publishHref = "/register?role=publisher";
+/** Where "Publish" sends a visitor: the publisher portal's registration (PRD 4.1). */
+export const publishHref = "/publisher/register";
 
 /** Footer links, in three groups. */
 export const footerNav = [
@@ -39,6 +39,7 @@ export const footerNav = [
       { href: "/how-it-works", label: "How it works" },
       { href: "/editorial-guidelines", label: "Editorial guidelines" },
       { href: "/pricing", label: "Pricing" },
+      { href: "/publisher/login", label: "Publisher login" },
     ],
   },
   {

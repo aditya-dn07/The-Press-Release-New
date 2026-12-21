@@ -8,6 +8,7 @@ import { Notice } from "@/components/Notice";
 import { requireAdmin, serverGet } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import type { AdminReleaseListItem, ReleaseStatus } from "@/lib/types";
+import { reviewReleaseHref } from "@/lib/urls";
 
 export const metadata: Metadata = { title: "Review queue" };
 
@@ -70,7 +71,7 @@ export default async function AdminQueuePage({ searchParams }: PageProps<"/admin
                   <div className="min-w-0 flex-1 space-y-1">
                     <h2 className="break-words text-lg leading-snug sm:text-xl">
                       <Link
-                        href={`/admin/releases/${r.id}`}
+                        href={reviewReleaseHref(r.ref)}
                         className="-my-2.5 inline-block py-2.5 text-navy hover:text-brand"
                       >
                         {r.title || "Untitled"}

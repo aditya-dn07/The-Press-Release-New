@@ -25,8 +25,13 @@ export function adminCredentials() {
   return { email, password };
 }
 
-async function login(request: APIRequestContext, email: string, password: string) {
-  return request.post("/api/auth/login", { data: { email, password } });
+async function login(
+  request: APIRequestContext,
+  email: string,
+  password: string,
+  portal: "reader" | "publisher" | "admin",
+) {
+  return request.post("/api/auth/login", { data: { email, password, portal } });
 }
 
 type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>>;
@@ -48,15 +53,15 @@ async function logInFresh(page: Page, role: "reader" | "publisher" | "admin") {
   const request = page.context().request;
   if (role === "admin") {
     const { email, password } = adminCredentials();
-    const res = await login(request, email, password);
-    expect(res.ok(), "admin login (run `npm run seed` in backend)").toBeTruthy();
+    const res = await login(request, email, password, "admin");
+    expect(res.ok(), "admin login (ADMIN_EMAIL and ADMIN_PASSWORD in backend/.env)").toBeTruthy();
     return;
   }
   const account = accounts[role];
-  let res = await login(request, account.email, TEST_PASSWORD);
+  let res = await login(request, account.email, TEST_PASSWORD, role);
   if (res.status() === 401) {
-    res = await request.post("/api/auth/register", {
-      data: { role: role.toUpperCase(), password: TEST_PASSWORD, ...account },
+    res = await request.post(`/api/auth/register/${role}`, {
+      data: { password: TEST_PASSWORD, ...account },
     });
   }
   expect(res.ok(), `${role} login or registration`).toBeTruthy();

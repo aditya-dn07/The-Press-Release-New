@@ -37,6 +37,8 @@ function limiter(windowMs: number, limit: number, keyBy: "ip" | "email" | "user"
 export const rateLimits = {
   general: limiter(MINUTE, 300),
   login: [limiter(15 * MINUTE, 10), limiter(15 * MINUTE, 10, "email")],
+  // The admin portal is stricter (PRD 4.1), on top of the general login limits.
+  adminLogin: [limiter(15 * MINUTE, 5), limiter(15 * MINUTE, 5, "email")],
   register: limiter(HOUR, 5),
   forgotPassword: [limiter(HOUR, 5), limiter(HOUR, 5, "email")],
   resendVerification: limiter(HOUR, 5),

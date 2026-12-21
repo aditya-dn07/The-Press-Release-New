@@ -5,11 +5,12 @@ import { ButtonLink } from "@/components/Button";
 import { Notice } from "@/components/Notice";
 import { useSession } from "@/components/SessionProvider";
 import { ApiError, apiSend } from "@/lib/api";
+import { portals, withNext } from "@/lib/portals";
 
 type State = { status: "checking" } | { status: "done" } | { status: "error"; message: string };
 
 /** Confirms the token from the email link as soon as the page opens. */
-export function VerifyEmail({ token }: { token: string }) {
+export function VerifyEmail({ token, portal }: { token: string; portal: "reader" | "publisher" }) {
   const { user, refresh } = useSession();
   const started = useRef(false);
   const [state, setState] = useState<State>(
@@ -46,7 +47,11 @@ export function VerifyEmail({ token }: { token: string }) {
     return (
       <div className="space-y-5">
         <Notice tone="success" title="Thank you, your email address is confirmed." />
-        <ButtonLink href={user?.role === "PUBLISHER" ? "/dashboard" : "/"}>Continue</ButtonLink>
+        <ButtonLink
+          href={user ? (user.role === "PUBLISHER" ? "/dashboard" : "/") : portals[portal].loginHref}
+        >
+          {user ? "Continue" : `Go to ${portals[portal].label}`}
+        </ButtonLink>
       </div>
     );
   }
@@ -58,8 +63,8 @@ export function VerifyEmail({ token }: { token: string }) {
       {user && !user.emailVerified ? (
         <p className="text-sm">Use “Send a new link” in the banner at the top of the page.</p>
       ) : (
-        <ButtonLink href="/login?next=/account" variant="secondary">
-          Log in
+        <ButtonLink href={withNext(portals[portal].loginHref, "/account")} variant="secondary">
+          Go to {portals[portal].label}
         </ButtonLink>
       )}
     </div>

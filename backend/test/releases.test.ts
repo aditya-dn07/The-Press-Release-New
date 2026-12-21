@@ -42,7 +42,7 @@ const as = (cookie: string) => ({
 async function createDraft(cookie: string, overrides: Record<string, unknown> = {}) {
   const res = await as(cookie).post("/api/releases", await completeRelease(overrides));
   expect(res.status).toBe(201);
-  return res.body.release as { id: string; status: ReleaseStatus; slug: string };
+  return res.body.release as { id: string; code: string; status: ReleaseStatus; slug: string };
 }
 
 /** Puts a release straight into a status without going through the admin routes. */
@@ -144,7 +144,9 @@ describe("drafts", () => {
     expect(r).toMatchObject({ status: "DRAFT", editable: true, city: "Hamilton" });
     expect(r.bodyHtml).toContain("<h2>Opening day</h2>");
     expect(r.wordCount).toBeGreaterThanOrEqual(60);
-    expect(r.slug).toMatch(/^kiwi-widgets-opens-a-new-factory-[0-9a-f]{8}$/);
+    // Drafts have no public slug yet, only their short code.
+    expect(r.slug).toBeNull();
+    expect(r.code).toMatch(/^[a-z0-9]{8}$/);
 
     const list = await as(cookie).get("/api/releases");
     expect(list.body.items).toHaveLength(1);
@@ -263,7 +265,8 @@ describe("drafts", () => {
       title: "Kiwi Widgets opens a new factory",
     });
     expect(res.body.release.id).not.toBe(original.id);
-    expect(res.body.release.slug).not.toBe(original.slug);
+    expect(res.body.release.code).not.toBe(original.code);
+    expect(res.body.release.slug).toBeNull();
     expect(res.body.release.publishedAt).toBeNull();
   });
 });

@@ -100,8 +100,16 @@ describe("message content", () => {
       sent.push(e);
     });
     const to = { email: "jo@example.com", name: "Jo <b>" };
-    await sendReleaseApproved(to, { title: "Big & bold", slug: "big-and-bold" });
-    await sendReleaseRejected(to, { id: "r1", title: "Big" }, "Please fix the <script> tag");
+    await sendReleaseApproved(to, {
+      title: "Big & bold",
+      slug: "big-and-bold",
+      organisationSlug: "kiwi-ltd",
+    });
+    await sendReleaseRejected(
+      to,
+      { code: "ab3k9mtp", title: "Big news today" },
+      "Please fix the <script> tag",
+    );
     await sendOrganisationVerified(to, { name: "Kiwi Ltd" });
     await sendContactMessage({
       name: "Sam",
@@ -111,15 +119,15 @@ describe("message content", () => {
     });
     expect(sent.map((e) => e.subject)).toEqual([
       "Published: Big & bold",
-      "Changes needed: Big",
+      "Changes needed: Big news today",
       "Kiwi Ltd is verified",
       "Contact form: Question",
     ]);
-    expect(sent[0].text).toContain("/releases/big-and-bold");
+    expect(sent[0].text).toContain("/releases/kiwi-ltd/big-and-bold");
     expect(sent[0].html).toContain("Jo &#60;b&#62;");
     expect(sent[1].html).not.toContain("<script>");
     expect(sent[1].text).toContain("Please fix the <script> tag");
-    expect(sent[1].text).toContain("/dashboard/releases/r1/edit");
+    expect(sent[1].text).toContain("/dashboard/releases/big-news-today-ab3k9mtp/edit");
     expect(sent[3].to.email).toBe(env.CONTACT_RECIPIENT);
     expect(sent[3].replyTo).toEqual({ email: "sam@example.com", name: "Sam" });
     expect(sent[3].text).toContain("Second paragraph.");

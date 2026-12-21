@@ -116,13 +116,13 @@ describe("decisions (FR-41 to FR-44)", () => {
     expect(r.reviews).toMatchObject([{ decision: "APPROVED", reviewerId: admin.user.id }]);
     expect(outbox.at(-1)).toMatchObject({ to: { email: pub.user.email } });
     expect(outbox.at(-1)?.subject).toContain("Published");
-    expect(outbox.at(-1)?.text).toContain(`/releases/${r.slug}`);
+    expect(outbox.at(-1)?.text).toContain(`/releases/${pub.organisation.slug}/${r.slug}`);
 
-    // A second release with the same title gets a unique public slug.
+    // Slugs are unique per organisation: another organisation may use the same one.
     const other = await pendingRelease();
     await post(`/api/admin/releases/${other.id}/approve`, admin.cookie);
     const r2 = await prisma.release.findUniqueOrThrow({ where: { id: other.id } });
-    expect(r2.slug).toBe("kiwi-widgets-opens-a-new-factory-2");
+    expect(r2.slug).toBe("kiwi-widgets-opens-a-new-factory");
 
     // Approving twice is refused.
     const again = await post(`/api/admin/releases/${id}/approve`, admin.cookie);

@@ -49,16 +49,17 @@ Every error has the same shape and a matching HTTP status:
 
 | Method and path | Body | Result |
 |---|---|---|
-| `POST /auth/register` | `{ role: "READER" \| "PUBLISHER", name, email, password, organisationName?, organisationWebsite? }` (organisation fields required for publishers) | `201 { user, verificationEmailSent }`, sets the cookie. `409 EMAIL_TAKEN` |
-| `POST /auth/login` | `{ email, password }` | `200 { user }`, sets the cookie. `401 INVALID_CREDENTIALS` (same message for unknown email) |
+| `POST /auth/register/reader` | `{ name, email, password }` | `201 { user, verificationEmailSent }`, sets the cookie. `409 EMAIL_TAKEN` |
+| `POST /auth/register/publisher` | `{ name, email, password, organisationName, organisationWebsite? }` | Same, and creates the `PENDING` organisation. There is no admin registration; a `role` field is ignored |
+| `POST /auth/login` | `{ email, password, portal: "reader" \| "publisher" \| "admin" }` | `200 { user }`, sets the cookie. `401 INVALID_CREDENTIALS` (same message for unknown email). Right password, wrong portal: `403 WRONG_PORTAL` "This is a publisher account, please use Publisher login." with `fields.portal` = the right portal (reader and publisher portals only). The admin portal answers every mismatch with `401 INVALID_CREDENTIALS`, and the reader and publisher portals do the same for the admin account. The admin portal has a stricter limit (5 per 15 minutes per IP and per email) |
 | `POST /auth/logout` | none | `204`, clears the cookie |
 | `GET /auth/me` | | `200 { user }` or `200 { user: null }` when logged out |
 | `POST /auth/verify-email` | `{ token }` | `200 { user }`. `400 INVALID_TOKEN` if used, expired or unknown |
 | `POST /auth/resend-verification` | none (logged in) | `200 { message }` |
-| `POST /auth/forgot-password` | `{ email }` | `200 { message }` whether or not the email exists |
+| `POST /auth/forgot-password` | `{ email }` | `200 { message }` whether or not the email exists. Never sends a link for the admin. The emailed link is `/reset-password?token=…&portal=reader\|publisher` |
 | `POST /auth/reset-password` | `{ token, password }` | `200 { message }`; the token works once, for 1 hour |
 | `PATCH /me` | `{ name }` | `200 { user }` |
-| `POST /me/password` | `{ currentPassword, newPassword }` | `200 { message }` |
+| `POST /me/password` | `{ currentPassword, newPassword }` | `200 { message }`. `403 ADMIN_PASSWORD_MANAGED` for the admin (TRD 7.5) |
 
 Passwords: 10 to 128 characters. Rate limits per TRD 7.4.
 
@@ -71,9 +72,10 @@ No login needed. Every public query uses `publicReleaseWhere()`: status `PUBLISH
 |---|---|
 | `GET /public/taxonomy` | `{ industries: [{ id, name, slug }], regions: [{ id, name, slug }] }` (regions of the default country, "National" first) |
 | `GET /public/releases` | `{ items: [card], page, pageSize, total, totalPages }` (query below) |
-| `GET /public/releases/:slug` | `{ release, related: [card] }`; `404` if not public |
+| `GET /public/releases/:organisation/:slug` | `{ release, related: [card] }`; `404` if not public. The page lives at `/releases/{organisation}/{slug}` |
+| `GET /public/legacy-releases/:slug` | `{ organisationSlug, slug }` for an address used before December 2026; `404` if unknown or not public. The frontend answers the old `/releases/{slug}` with a `301` to the new address |
 | `GET /public/featured` | `{ items: [card] }`, up to 6, most recently featured first |
-| `GET /public/sitemap` | `{ releases: [{ slug, updatedAt }] }`, public releases except demo ones (for `sitemap.xml`) |
+| `GET /public/sitemap` | `{ releases: [{ slug, updatedAt, organisation: { slug } }] }`, public releases except demo ones (for `sitemap.xml`) |
 | `POST /contact` | see below |
 
 **Query for `/public/releases`:** `q` (searches title, summary and body, case-insensitive, up to
@@ -83,10 +85,10 @@ No login needed. Every public query uses `publicReleaseWhere()`: status `PUBLISH
 slug or date returns `400 VALIDATION_ERROR`.
 
 **Card:** `{ id, slug, title, summary, coverImageUrl, coverImageAlt, publishedAt, isDemo, city,
-industry: { name, slug }, region: { name, slug }, organisation: { name } }`.
+industry: { name, slug }, region: { name, slug }, organisation: { name, slug } }`. The public address is `/releases/{organisation.slug}/{slug}`.
 
 **Release:** card fields plus `bodyHtml` (sanitised), `byline`, `boilerplate`, `contactName`,
-`contactEmail`, `contactPhone`, `updatedAt`, and `organisation: { name, logoUrl, website }`.
+`contactEmail`, `contactPhone`, `updatedAt`, and `organisation: { name, slug, logoUrl, website }`.
 `related` holds up to three other public releases from the same industry, newest first.
 
 ### Contact form
@@ -123,13 +125,13 @@ All routes need role `PUBLISHER`. A record that belongs to another organisation 
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /releases?status=DRAFT` | | `{ items: [{ id, title, status, wordCount, createdAt, updatedAt, submittedAt, publishedAt, industry: { name }, region: { name }, rejectionReason }], counts: { DRAFT: 1, PENDING: 0, … } }`, newest change first |
+| `GET /releases?status=DRAFT` | | `{ items: [{ id, code, ref, slug, title, status, wordCount, createdAt, updatedAt, submittedAt, publishedAt, industry: { name }, region: { name }, rejectionReason }], counts: { DRAFT: 1, PENDING: 0, … } }`, newest change first |
 | `POST /releases` | release form (below) | `201 { release }` as `DRAFT` |
-| `GET /releases/:id` | | `{ release }` |
-| `PATCH /releases/:id` | release form | `{ release }`. A `REJECTED` release becomes `DRAFT`. `409 RELEASE_LOCKED` for `PENDING`, `PUBLISHED`, `WITHDRAWN` |
-| `DELETE /releases/:id` | | `204`. Drafts only (`409 RELEASE_LOCKED` otherwise) |
-| `POST /releases/:id/submit` | `{ declaration: true }` | `{ release }` as `PENDING`. See checks below |
-| `POST /releases/:id/duplicate` | none | `201 { release }`: a new `DRAFT` with the same content |
+| `GET /releases/:ref` | | `{ release }` (includes `code`, `ref`, `slug`, null until first publication, and `organisation: { slug }`) |
+| `PATCH /releases/:ref` | release form | `{ release }`. A `REJECTED` release becomes `DRAFT`. `409 RELEASE_LOCKED` for `PENDING`, `PUBLISHED`, `WITHDRAWN` |
+| `DELETE /releases/:ref` | | `204`. Drafts only (`409 RELEASE_LOCKED` otherwise) |
+| `POST /releases/:ref/submit` | `{ declaration: true }` | `{ release }` as `PENDING`. See checks below |
+| `POST /releases/:ref/duplicate` | none | `201 { release }`: a new `DRAFT` with the same content, a new code and no slug |
 
 **Release form** (create and update send the whole form):
 
@@ -172,12 +174,12 @@ unpublish writes a `ReleaseReview` row (who, when, why); the history is kept acr
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /admin/releases?status=PENDING` | | `{ items, counts }`. `status` defaults to `PENDING` (oldest submitted first); `PUBLISHED` is newest published first, others newest change first. Items: `{ id, slug, title, status, featured, isDemo, submittedAt, publishedAt, updatedAt, industry: { name }, region: { name }, organisation: { id, name, status } }` |
-| `GET /admin/releases/:id` | | `{ release }`: all columns except `bodyText`, plus `industry`, `region`, `organisation` (with `owner: { name, email, emailVerifiedAt }`) and `reviews: [{ id, decision, reason, createdAt, reviewer: { name } }]`, newest first |
-| `POST /admin/releases/:id/approve` | none | `{ release }`. `PENDING` → `PUBLISHED`. Fixes the public slug (the title, made unique: `-2`, `-3`…) and `publishedAt`. Emails the publisher. `409` if not pending or the organisation is not verified |
-| `POST /admin/releases/:id/reject` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PENDING` → `REJECTED`. Emails the publisher the reason |
-| `POST /admin/releases/:id/unpublish` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PUBLISHED` → `WITHDRAWN`, unfeatured. `publishedAt` and the slug stay. No email |
-| `POST /admin/releases/:id/feature` | `{ featured: true \| false }` | `{ release }`. Published releases only (`409` otherwise) |
+| `GET /admin/releases?status=PENDING` | | `{ items, counts }`. `status` defaults to `PENDING` (oldest submitted first); `PUBLISHED` is newest published first, others newest change first. Items: `{ id, code, ref, slug, title, status, featured, isDemo, submittedAt, publishedAt, updatedAt, industry: { name }, region: { name }, organisation: { id, name, slug, status } }` |
+| `GET /admin/releases/:ref` | | `{ release }`: all columns except `bodyText`, plus `industry`, `region`, `organisation` (with `owner: { name, email, emailVerifiedAt }`) and `reviews: [{ id, decision, reason, createdAt, reviewer: { name } }]`, newest first |
+| `POST /admin/releases/:ref/approve` | none | `{ release }`. `PENDING` → `PUBLISHED`. On first publication sets the public slug (the title, at most 60 characters, unique within the organisation: `-2`, `-3`…) and `publishedAt`; a release published before keeps both. The email links to `/releases/{organisation}/{slug}`. Emails the publisher. `409` if not pending or the organisation is not verified |
+| `POST /admin/releases/:ref/reject` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PENDING` → `REJECTED`. Emails the publisher the reason |
+| `POST /admin/releases/:ref/unpublish` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PUBLISHED` → `WITHDRAWN`, unfeatured. `publishedAt` and the slug stay. No email |
+| `POST /admin/releases/:ref/feature` | `{ featured: true \| false }` | `{ release }`. Published releases only (`409` otherwise) |
 | `GET /admin/organisations?status=PENDING` | | `{ items: [{ id, name, slug, website, status, createdAt, owner: { name, email, emailVerified }, releaseCount }], counts: { PENDING, VERIFIED, SUSPENDED } }`. No `status` lists all |
 | `POST /admin/organisations/:id/verify` | none | `{ organisation: { id, status } }`. `PENDING` → `VERIFIED`; emails the publisher |
 | `POST /admin/organisations/:id/suspend` | none | `PENDING` or `VERIFIED` → `SUSPENDED` (its releases are hidden from public pages; it cannot submit) |

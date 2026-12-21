@@ -5,6 +5,7 @@ import { SaveButton } from "@/components/SaveButton";
 import { formatDate } from "@/lib/format";
 import { imageVariant } from "@/lib/images";
 import type { ReleaseCardData } from "@/lib/types";
+import { publicReleaseHref } from "@/lib/urls";
 
 /** A release on lists (FR-11): image, title, summary, organisation, industry, region, date. */
 export function ReleaseCard({
@@ -43,7 +44,7 @@ export function ReleaseCard({
         </p>
         <Heading className="break-words text-xl leading-snug">
           <Link
-            href={`/releases/${r.slug}`}
+            href={publicReleaseHref(r.organisation.slug, r.slug)}
             className="-my-1 inline-block py-1 text-navy no-underline hover:text-brand hover:underline"
           >
             {r.title}

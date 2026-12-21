@@ -12,6 +12,7 @@ import { apiSend } from "@/lib/api";
 import { releaseLimits as L } from "@/lib/limits";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 import type { Release, RichTextDoc, Taxonomy } from "@/lib/types";
+import { editReleaseHref } from "@/lib/urls";
 
 export type ReleaseDefaults = {
   boilerplate: string;
@@ -88,7 +89,7 @@ export function ReleaseForm({
     const { release: created } = await apiSend<{ release: Release }>("POST", "/releases", payload);
     setReleaseId(created.id);
     // Later saves update this draft; the address now points at it too.
-    window.history.replaceState(null, "", `/dashboard/releases/${created.id}/edit`);
+    window.history.replaceState(null, "", editReleaseHref(created.ref));
     return created.id;
   }
 
