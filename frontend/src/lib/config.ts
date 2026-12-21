@@ -18,6 +18,7 @@ export const mainNav = [
   { href: "/releases", label: "Releases" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/about", label: "About" },
 ] as const;
 
 /** Where "Publish" sends a visitor: the publisher portal's registration (PRD 4.1). */

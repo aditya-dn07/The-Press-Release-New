@@ -33,6 +33,7 @@ export function ResetPasswordForm({
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"

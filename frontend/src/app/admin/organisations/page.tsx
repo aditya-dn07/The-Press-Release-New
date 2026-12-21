@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { AdminHeader } from "@/components/AdminHeader";
-import { Card } from "@/components/Card";
-import { FilterPills } from "@/components/FilterPills";
+import { EmptyState } from "@/components/EmptyState";
 import { Notice } from "@/components/Notice";
+import { StatusSummary, type StatusCard } from "@/components/StatusSummary";
 import { requireAdmin, serverGet } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import type { AdminOrganisation, OrganisationStatus } from "@/lib/types";
@@ -10,12 +10,33 @@ import { OrganisationActions } from "./OrganisationActions";
 
 export const metadata: Metadata = { title: "Organisations" };
 
-const tabs: { status: OrganisationStatus | null; label: string; empty: string }[] = [
-  { status: "PENDING", label: "Waiting for verification", empty: "No organisations are waiting." },
-  { status: "VERIFIED", label: "Verified", empty: "No verified organisations." },
-  { status: "SUSPENDED", label: "Suspended", empty: "No suspended organisations." },
-  { status: null, label: "All", empty: "No organisations yet." },
+const tabs: {
+  status: OrganisationStatus | null;
+  label: string;
+  empty: string;
+  tone: StatusCard["tone"];
+}[] = [
+  {
+    status: "PENDING",
+    label: "Waiting for verification",
+    empty: "No organisations are waiting",
+    tone: "pending",
+  },
+  { status: "VERIFIED", label: "Verified", empty: "No verified organisations", tone: "published" },
+  {
+    status: "SUSPENDED",
+    label: "Suspended",
+    empty: "No suspended organisations",
+    tone: "rejected",
+  },
+  { status: null, label: "All", empty: "No organisations yet", tone: "all" },
 ];
+
+const statusClass: Record<OrganisationStatus, string> = {
+  PENDING: "border-warning bg-warning text-white",
+  VERIFIED: "border-success bg-success text-white",
+  SUSPENDED: "border-danger bg-danger text-white",
+};
 
 const doneText: Record<string, string> = {
   verify: "is verified. The publisher has been emailed and can now submit releases.",
@@ -57,46 +78,55 @@ export default async function AdminOrganisationsPage({
           typeof params.org === "string" && (
             <Notice tone="success" title={`${params.org.slice(0, 120)} ${doneText[params.done]}`} />
           )}
-        <FilterPills
+        <StatusSummary
           label="Filter organisations by status"
-          pills={tabs.map((t) => ({
+          cards={tabs.map((t) => ({
             href: `/admin/organisations?status=${t.status ?? "all"}`,
             label: t.label,
             count: t.status ? counts[t.status] : total,
             active: t === tab,
+            tone: t.tone,
           }))}
         />
         {items.length === 0 ? (
-          <Card className="p-8 text-center">
-            <p>{tab.empty}</p>
-          </Card>
+          <EmptyState art={tab.status === "PENDING" ? "inbox" : "documents"} title={tab.empty}>
+            {tab.status === "PENDING" && (
+              <p>New publishers appear here after they register, oldest first.</p>
+            )}
+          </EmptyState>
         ) : (
-          <ul className="space-y-3">
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-white shadow-card">
             {items.map((o) => (
-              <li key={o.id}>
-                <Card className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                  <div className="min-w-0 space-y-1">
-                    <h2 className="break-words text-lg sm:text-xl">{o.name}</h2>
-                    <p className="text-sm">
-                      <span className="font-semibold text-navy">{statusLabel[o.status]}</span>
-                      {" · "}
-                      {o.releaseCount} {o.releaseCount === 1 ? "release" : "releases"} · Joined{" "}
-                      {formatDateTime(o.createdAt)}
-                    </p>
-                    <p className="break-words text-sm text-muted">
-                      {o.owner.name} · {o.owner.email}
-                      {o.owner.emailVerified ? "" : " (email not confirmed)"}
-                    </p>
-                    {o.website && (
-                      <p className="break-words text-sm">
-                        <a href={o.website} target="_blank" rel="noopener noreferrer nofollow">
-                          {o.website.replace(/^https?:\/\//, "")}
-                        </a>
-                      </p>
-                    )}
+              <li
+                key={o.id}
+                className="grid gap-4 px-5 py-4 transition-colors hover:bg-navy-wash md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
+              >
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="break-words text-lg leading-snug">{o.name}</h2>
+                    <span
+                      className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-label ${statusClass[o.status]}`}
+                    >
+                      {statusLabel[o.status]}
+                    </span>
                   </div>
-                  <OrganisationActions id={o.id} name={o.name} status={o.status} />
-                </Card>
+                  <p className="text-sm text-charcoal">
+                    {o.releaseCount} {o.releaseCount === 1 ? "release" : "releases"} · Joined{" "}
+                    {formatDateTime(o.createdAt)}
+                  </p>
+                  <p className="break-words text-sm text-muted">
+                    {o.owner.name} · {o.owner.email}
+                    {o.owner.emailVerified ? "" : " (email not confirmed)"}
+                  </p>
+                  {o.website && (
+                    <p className="break-words text-sm">
+                      <a href={o.website} target="_blank" rel="noopener noreferrer nofollow">
+                        {o.website.replace(/^https?:\/\//, "")}
+                      </a>
+                    </p>
+                  )}
+                </div>
+                <OrganisationActions id={o.id} name={o.name} status={o.status} />
               </li>
             ))}
           </ul>

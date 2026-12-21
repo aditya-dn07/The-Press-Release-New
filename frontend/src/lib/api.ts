@@ -20,12 +20,21 @@ function baseUrl() {
   return process.env.API_URL ?? "http://localhost:4000";
 }
 
+/** A message for responses without the API's JSON error (a proxy or gateway answered). */
+function fallbackMessage(status: number) {
+  if (status === 429) return "Too many attempts. Please wait a few minutes and try again.";
+  if (status === 502 || status === 503 || status === 504)
+    return "We could not reach the server. It may be waking up; please try again in a moment.";
+  if (status >= 500) return "The server had a problem. Please try again in a moment.";
+  return "Something went wrong. Please try again.";
+}
+
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => null);
   return new ApiError(
     res.status,
-    body?.error?.code ?? "HTTP_ERROR",
-    body?.error?.message ?? "Something went wrong. Please try again.",
+    body?.error?.code ?? (res.status === 429 ? "RATE_LIMITED" : "HTTP_ERROR"),
+    body?.error?.message ?? fallbackMessage(res.status),
     body?.error?.fields ?? {},
   );
 }

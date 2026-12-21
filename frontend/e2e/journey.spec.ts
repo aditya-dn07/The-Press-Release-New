@@ -59,7 +59,7 @@ async function logIn(page: Page, email: string, password: string, path = "/login
   await page.getByLabel("Email address").fill(email);
   await page.locator("input[name=password]").fill(password);
   await page.locator("input[name=password]").press("Enter"); // Enter submits the form
-  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
 }
 
 const REJECT_REASON = "Please add the opening date and a quote from the workshop manager.";
@@ -92,8 +92,14 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
   await test.step("admin verifies the organisation", async () => {
     const { email, password } = adminCredentials();
     await logIn(admin, email, password, "/admin/login");
+    await admin.getByRole("button", { name: "Account menu" }).click(); // header (Change 5)
     await admin.getByRole("link", { name: "Admin", exact: true }).click();
-    await admin.getByRole("link", { name: "Organisations" }).click();
+    await admin.waitForURL(/\/admin\/overview$/);
+    await expect(admin.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+    await admin
+      .getByRole("navigation", { name: "Admin sections" })
+      .getByRole("link", { name: "Organisations" })
+      .click();
     const card = admin.getByRole("listitem").filter({ hasText: publisher.org });
     await card.getByRole("button", { name: /^Verify/ }).click();
     await expect(admin.getByText(`${publisher.org} is verified.`, { exact: false })).toBeVisible();
@@ -142,6 +148,36 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await page.getByLabel("Caption").fill("Our logo");
     await page.getByRole("button", { name: "Insert image" }).click();
     await expect(editor.locator("figure img")).toBeVisible();
+
+    // A table (Change 4): insert, type with Tab between cells, add a row and a column, toggle
+    // the header row off and on, add a caption, all from the keyboard-reachable toolbar.
+    await editor.press("Control+End");
+    await page.getByRole("button", { name: "Table", exact: true }).click();
+    const tableBar = page.getByRole("toolbar", { name: "Table" });
+    await expect(tableBar).toBeVisible();
+    for (const cell of ["Course", "Weeks", "Places", "Solar", "6", "20", "Battery", "4", "12"]) {
+      await page.keyboard.type(cell);
+      await page.keyboard.press("Tab");
+    }
+    await editor.locator("td").last().click();
+    await tableBar.getByRole("button", { name: "Add row below" }).click();
+    await page.keyboard.press("ArrowDown"); // into the new row
+    await page.keyboard.type("Safety");
+    await tableBar.getByRole("button", { name: "Add column to the right" }).click();
+    await expect(tableBar.getByText("Table 4 × 4")).toBeVisible();
+    await editor.locator("tr").first().locator("th").last().click(); // the new, empty column
+    await tableBar.getByRole("button", { name: "Remove column" }).click();
+    await expect(tableBar.getByText("Table 4 × 3")).toBeVisible();
+    const headerRow = tableBar.getByRole("button", { name: "Header row" });
+    await expect(headerRow).toHaveAttribute("aria-pressed", "true");
+    await headerRow.click();
+    await expect(editor.locator("th")).toHaveCount(0);
+    await headerRow.click();
+    await expect(editor.locator("th")).toHaveCount(3);
+    await tableBar.getByRole("button", { name: "Edit table caption" }).click();
+    await page.getByRole("textbox", { name: "Table caption" }).fill("Courses on offer");
+    await page.getByRole("textbox", { name: "Table caption" }).press("Enter");
+    await expect(page.getByText("Caption: Courses on offer.")).toBeVisible();
 
     await page.getByLabel("Industry").selectOption({ label: "Energy and Utilities" });
     await page.getByLabel("Region").selectOption({ label: "Waikato" });
@@ -196,7 +232,7 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
 
   await test.step("admin rejects with a reason (too short first)", async () => {
     await admin.goto("/admin");
-    await admin.getByRole("link", { name: releaseTitle }).click();
+    await admin.getByRole("link", { name: releaseTitle, exact: true }).click();
     await expect(admin.getByRole("heading", { name: releaseTitle })).toBeVisible();
     await expect(admin.locator("article figure img").first()).toBeVisible();
     await admin.getByLabel("Reason for rejecting").fill("Too short");
@@ -228,12 +264,15 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
 
   await test.step("admin approves, features it, and sees the history", async () => {
     await admin.goto("/admin");
-    await admin.getByRole("link", { name: releaseTitle }).click();
+    await admin.getByRole("link", { name: releaseTitle, exact: true }).click();
     await expect(admin.getByText(REJECT_REASON)).toBeVisible(); // history kept
     await admin.getByRole("button", { name: "Approve and publish" }).click();
     await admin.waitForURL(/\/admin\?done=approved/);
-    await admin.getByRole("link", { name: /^Published/ }).click();
-    await admin.getByRole("link", { name: releaseTitle }).click();
+    await admin
+      .getByRole("navigation", { name: "Filter releases by status" })
+      .getByRole("link", { name: /Published$/ })
+      .click();
+    await admin.getByRole("link", { name: releaseTitle, exact: true }).click();
     await admin.getByRole("button", { name: "Feature on homepage" }).click();
     await expect(admin.getByRole("button", { name: "Stop featuring" })).toBeVisible();
     await expect(admin.getByText("Approved", { exact: true })).toBeVisible();
@@ -249,8 +288,8 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
   await test.step("the release is found by archive search; filters live in the URL", async () => {
     const visitor = await (await browser.newContext()).newPage();
     await visitor.goto("/releases");
-    await visitor.getByRole("searchbox", { name: "Search" }).fill(run);
-    await visitor.getByRole("searchbox", { name: "Search" }).press("Enter");
+    await visitor.locator("#main").getByRole("searchbox", { name: "Search" }).fill(run);
+    await visitor.locator("#main").getByRole("searchbox", { name: "Search" }).press("Enter");
     await visitor.waitForURL(new RegExp(`q=${run}`));
     await expect(visitor.getByRole("heading", { name: /^1 release matching/ })).toBeVisible();
     await visitor.getByLabel("Industry").selectOption({ label: "Energy and Utilities" });
@@ -283,6 +322,24 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await expect(visitor.getByRole("button", { name: "Copy link" })).toBeVisible();
     await expect(visitor.getByRole("heading", { name: "Media contact" })).toBeVisible();
     await shot(visitor, "m4-release-page");
+
+    // The table is in a focusable scroll region with its caption, readable at 360 px.
+    const region = visitor.getByRole("region", { name: "Table: Courses on offer" });
+    await expect(region.locator("caption")).toHaveText("Courses on offer");
+    await expect(region.locator("th")).toHaveCount(3);
+    await expect(region.locator("tr")).toHaveCount(4);
+    await expect(region.locator("th").nth(2)).toHaveText("Places");
+    await expect(region.locator("tr").last()).toContainText("Safety");
+    await visitor.setViewportSize({ width: 360, height: 800 });
+    await region.focus();
+    await expect(region).toBeFocused();
+    const sideways = await visitor.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(sideways).toBeLessThanOrEqual(0);
+    await region.scrollIntoViewIfNeeded();
+    await shot(visitor, "m4-release-table-360");
+    await visitor.setViewportSize({ width: 1280, height: 900 });
 
     await visitor.goto("/");
     const featured = visitor.getByRole("region", { name: "Featured releases" });
@@ -317,6 +374,7 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
   });
 
   await test.step("the reader's shortlist lists it; Save on a card toggles", async () => {
+    await reader.getByRole("button", { name: "Account menu" }).click();
     await reader.getByRole("link", { name: "Shortlist", exact: true }).click();
     await reader.waitForURL(/\/shortlist$/);
     await expect(reader.getByRole("heading", { level: 2, name: releaseTitle })).toBeVisible();
@@ -336,7 +394,7 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
   // Last step: later checks (archive, shortlist) run before this.
   await test.step("admin unpublishes with a reason", async () => {
     await admin.goto("/admin?status=PUBLISHED");
-    await admin.getByRole("link", { name: releaseTitle }).click();
+    await admin.getByRole("link", { name: releaseTitle, exact: true }).click();
     await admin
       .getByLabel("Reason for unpublishing")
       .fill("Unpublished at the publisher's request.");
@@ -357,6 +415,6 @@ test("publisher to admin to reader journey", async ({ page, browser }) => {
     await expect(reader.getByRole("link", { name: releaseTitle })).toHaveCount(0);
     await shot(reader, "m5-no-longer-available");
     await reader.getByRole("button", { name: /^Remove/ }).click();
-    await expect(reader.getByText("Nothing saved yet.")).toBeVisible();
+    await expect(reader.getByRole("heading", { name: "Nothing saved yet" })).toBeVisible();
   });
 });

@@ -71,17 +71,8 @@ export const ReleaseTable = Table.extend({
     };
   },
   parseHTML() {
-    return [
-      {
-        tag: "table",
-        // The caption is an attribute, not content.
-        contentElement: (el) => {
-          const copy = el.cloneNode(true) as HTMLElement;
-          copy.querySelector("caption")?.remove();
-          return copy;
-        },
-      },
-    ];
+    // The caption is an attribute, not content, so its text is skipped when parsing.
+    return [{ tag: "table" }, { tag: "caption", ignore: true }];
   },
   renderHTML({ node }) {
     return node.attrs.caption

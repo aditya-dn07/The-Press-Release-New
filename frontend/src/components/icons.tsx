@@ -56,3 +56,54 @@ export function LockIcon({ className = "size-5 shrink-0" }: IconProps) {
     </svg>
   );
 }
+
+function StrokeIcon({ className, children }: { className: string; children: React.ReactNode }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function SearchIcon({ className = "size-5 shrink-0" }: IconProps) {
+  return (
+    <StrokeIcon className={className}>
+      <circle cx="8.5" cy="8.5" r="5.5" />
+      <path d="M13 13l4.5 4.5" />
+    </StrokeIcon>
+  );
+}
+
+export function MenuIcon({ className = "size-6 shrink-0" }: IconProps) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+    </StrokeIcon>
+  );
+}
+
+export function CloseIcon({ className = "size-6 shrink-0" }: IconProps) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M5 5l10 10M15 5L5 15" />
+    </StrokeIcon>
+  );
+}
+
+export function ChevronDown({ className = "size-4 shrink-0" }: IconProps) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M5 8l5 5 5-5" />
+    </StrokeIcon>
+  );
+}

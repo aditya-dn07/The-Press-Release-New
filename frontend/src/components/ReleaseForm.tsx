@@ -130,6 +130,7 @@ export function ReleaseForm({
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-8"

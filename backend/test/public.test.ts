@@ -216,7 +216,7 @@ describe("archive search and filters (FR-11, TRD 11)", () => {
       city: null,
       industry: { name: "Technology and Software", slug: "technology-and-software" },
       region: { name: "Auckland", slug: "auckland" },
-      organisation: { name: expect.any(String) },
+      organisation: { name: expect.any(String), slug: expect.any(String) },
     });
   });
 });
@@ -307,5 +307,28 @@ describe("contact form (FR-15, FR-46)", () => {
     const res = await send(message);
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe("EMAIL_FAILED");
+  });
+});
+
+describe("taxonomy with industry counts (Change 6)", () => {
+  it("counts public releases per industry, ignoring drafts and hidden ones", async () => {
+    const pub = await makePublisher();
+    await release(pub.organisation.id, { industry: "education" });
+    await release(pub.organisation.id, { industry: "education" });
+    await release(pub.organisation.id, { industry: "education", status: "DRAFT" });
+    await release(pub.organisation.id, { industry: "manufacturing", status: "WITHDRAWN" });
+    const res = await request(app).get("/api/public/taxonomy");
+    expect(res.status).toBe(200);
+    const count = (slug: string) =>
+      res.body.industries.find((i: { slug: string }) => i.slug === slug)?.count;
+    expect(count("education")).toBe(2);
+    expect(count("manufacturing")).toBe(0);
+    expect(res.body.industries[0]).toEqual({
+      id: expect.any(String),
+      name: expect.any(String),
+      slug: expect.any(String),
+      count: expect.any(Number),
+    });
+    expect(res.body.regions[0]).not.toHaveProperty("count");
   });
 });

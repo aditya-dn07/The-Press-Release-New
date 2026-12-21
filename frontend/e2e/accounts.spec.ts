@@ -95,3 +95,73 @@ test("the admin portal gives only a generic error to a reader", async ({ page })
   await expect(page.getByText("The email or password is incorrect")).toBeVisible();
   await expect(page.getByRole("link", { name: /Go to/ })).toHaveCount(0);
 });
+
+test("password forms post, so a submit before the page loads never puts a password in the address", async ({
+  page,
+}) => {
+  for (const path of [
+    "/login",
+    "/register",
+    "/publisher/login",
+    "/publisher/register",
+    "/admin/login",
+  ]) {
+    await page.goto(path);
+    const form = page.locator("form:has(input[type=password])");
+    await expect(form, path).toHaveAttribute("method", "post");
+  }
+});
+
+test("login says when you are not registered, and when the password is wrong", async ({ page }) => {
+  await loginAs(page, "reader"); // makes sure the reader exists
+  await page.context().clearCookies();
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(`nobody-${Date.now()}@example.com`);
+  await page.locator("input[name=password]").fill("some-password-123");
+  await page.locator("input[name=password]").press("Enter");
+  await expect(page.getByText("You are not registered yet.", { exact: false })).toBeVisible();
+  await expect(page.getByText("No account uses this email address.")).toBeVisible();
+  await expect(page.getByLabel("Email address")).toBeFocused();
+  await expect(
+    page.locator("form").getByRole("link", { name: "Create a reader account" }),
+  ).toHaveAttribute("href", "/register");
+
+  await page.getByLabel("Email address").fill(accounts.reader.email);
+  await page.locator("input[name=password]").fill("not-the-password-123");
+  await page.locator("input[name=password]").press("Enter");
+  await expect(page.getByText("The password is incorrect.", { exact: false })).toBeVisible();
+  await expect(page.getByText("This password is incorrect.")).toBeVisible();
+  await expect(page.locator("input[name=password]")).toBeFocused();
+  await expect(page.getByRole("link", { name: "Reset your password" })).toHaveAttribute(
+    "href",
+    "/forgot-password?portal=reader",
+  );
+  // What was typed stays in the form.
+  await expect(page.getByLabel("Email address")).toHaveValue(accounts.reader.email);
+
+  await page.goto("/publisher/login");
+  await page.getByLabel("Email address").fill(`nobody-${Date.now()}@example.com`);
+  await page.locator("input[name=password]").fill("some-password-123");
+  await page.locator("input[name=password]").press("Enter");
+  await expect(
+    page.locator("form").getByRole("link", { name: "Create a publisher account" }),
+  ).toBeVisible();
+});
+
+test("signing up with a registered email offers to log in instead", async ({ page }) => {
+  await loginAs(page, "reader");
+  await page.context().clearCookies();
+  await page.goto("/register");
+  await page.getByLabel("Your name").fill("Erin Again");
+  await page.getByLabel("Email address").fill(accounts.reader.email);
+  await page.locator("input[name=password]").fill("a-long-enough-password");
+  await page.getByRole("button", { name: "Create reader account" }).click();
+  await expect(
+    page.getByText("An account with this email already exists.", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in instead" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+});

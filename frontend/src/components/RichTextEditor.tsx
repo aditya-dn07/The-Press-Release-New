@@ -8,10 +8,41 @@ import { Field, Input } from "@/components/Field";
 import { ApiError } from "@/lib/api";
 import { IMAGE_TYPES, imageVariant, uploadImage } from "@/lib/images";
 import { releaseLimits } from "@/lib/limits";
-import { isAllowedLink, richTextExtensions } from "@/lib/richtext-extensions";
+import {
+  isAllowedLink,
+  richTextExtensions,
+  tableCaptions,
+  tableLimits,
+} from "@/lib/richtext-extensions";
 import type { RichTextDoc, UploadedImage } from "@/lib/types";
 
 export const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** Same count as the server: body text (cells are separate lines) plus table captions. */
+const countEditorWords = (e: Editor) =>
+  countWords([e.getText({ blockSeparator: "\n" }), ...tableCaptions(e.getJSON())].join("\n"));
+
+/** The table around the cursor, if any: its size, caption and header row state. */
+function currentTable(e: Editor) {
+  const { $from } = e.state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d);
+    if (node.type.name === "table") {
+      const first = node.firstChild;
+      let header = Boolean(first && first.childCount > 0);
+      first?.forEach((cell) => {
+        if (cell.type.name !== "tableHeader") header = false;
+      });
+      return {
+        rows: node.childCount,
+        columns: first?.childCount ?? 0,
+        caption: (node.attrs.caption as string | null) ?? "",
+        header,
+      };
+    }
+  }
+  return null;
+}
 
 type Props = {
   id: string;
@@ -24,7 +55,7 @@ type Props = {
 
 /**
  * Tiptap editor limited to the allowed set (PRD 6.2). The schema comes from the shared
- * extension list, so anything else (pasted tables, colours, fonts) is dropped on paste.
+ * extension list, so anything else (colours, fonts, merged table cells) is dropped on paste.
  */
 export function RichTextEditor({
   id,
@@ -34,7 +65,7 @@ export function RichTextEditor({
   initialContent,
   onChange,
 }: Props) {
-  const [panel, setPanel] = useState<"link" | "image" | null>(null);
+  const [panel, setPanel] = useState<"link" | "image" | "caption" | null>(null);
   // Counted on creation as well as on every change, so a saved body shows its real count.
   const [words, setWords] = useState(0);
   const onChangeRef = useRef(onChange);
@@ -46,9 +77,9 @@ export function RichTextEditor({
     extensions: richTextExtensions,
     content: initialContent as JSONContent,
     immediatelyRender: false, // rendered on the server first; the editor mounts in the browser
-    onCreate: ({ editor }) => setWords(countWords(editor.getText({ blockSeparator: "\n" }))),
+    onCreate: ({ editor }) => setWords(countEditorWords(editor)),
     onUpdate: ({ editor }) => {
-      setWords(countWords(editor.getText({ blockSeparator: "\n" })));
+      setWords(countEditorWords(editor));
       onChangeRef.current(editor.getJSON() as RichTextDoc);
     },
   });
@@ -85,6 +116,9 @@ export function RichTextEditor({
             blockquote: e.isActive("blockquote"),
             link: e.isActive("link"),
             href: (e.getAttributes("link").href as string | undefined) ?? "",
+            table: currentTable(e),
+            // Tables go in the main text only, not inside a list or a quote.
+            canInsertTable: !e.isActive("listItem") && !e.isActive("blockquote"),
             canUndo: e.can().undo(),
             canRedo: e.can().redo(),
           }
@@ -182,6 +216,15 @@ export function RichTextEditor({
           Image
         </ToolButton>
         <ToolButton
+          label="Table"
+          disabled={!editor || Boolean(state?.table) || !state?.canInsertTable}
+          onClick={() =>
+            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+          }
+        >
+          Table
+        </ToolButton>
+        <ToolButton
           label="Divider line"
           disabled={!editor}
           onClick={() => editor?.chain().focus().setHorizontalRule().run()}
@@ -205,6 +248,22 @@ export function RichTextEditor({
         </ToolButton>
       </div>
 
+      {editor && state?.table && (
+        <TableToolbar
+          editor={editor}
+          table={state.table}
+          editorId={id}
+          captionOpen={panel === "caption"}
+          onCaption={() => setPanel(panel === "caption" ? null : "caption")}
+        />
+      )}
+      {editor && state?.table && panel === "caption" && (
+        <CaptionPanel
+          editor={editor}
+          current={state.table.caption}
+          onClose={() => setPanel(null)}
+        />
+      )}
       {editor && panel === "link" && (
         <LinkPanel editor={editor} currentHref={state?.href ?? ""} onClose={() => setPanel(null)} />
       )}
@@ -259,6 +318,151 @@ function ToolButton({
     >
       {children}
     </button>
+  );
+}
+
+type TableState = NonNullable<ReturnType<typeof currentTable>>;
+
+/** Shown while the cursor is in a table. Limits: 8 columns, 40 rows (PRD 6.2). */
+function TableToolbar({
+  editor,
+  table,
+  editorId,
+  captionOpen,
+  onCaption,
+}: {
+  editor: Editor;
+  table: TableState;
+  editorId: string;
+  captionOpen: boolean;
+  onCaption: () => void;
+}) {
+  const run = (fn: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) =>
+    fn(editor.chain().focus()).run();
+  const overLimit = table.rows > tableLimits.rows || table.columns > tableLimits.columns;
+  return (
+    <div className="border-b border-line bg-brand-tint/40">
+      <div
+        role="toolbar"
+        aria-label="Table"
+        aria-controls={editorId}
+        className="flex flex-wrap items-center gap-1 p-1.5"
+      >
+        <span className="px-2 text-xs font-semibold uppercase tracking-label text-muted">
+          Table {table.rows} × {table.columns}
+        </span>
+        <ToolButton
+          label="Add row below"
+          disabled={table.rows >= tableLimits.rows}
+          onClick={() => run((c) => c.addRowAfter())}
+        >
+          Add row
+        </ToolButton>
+        <ToolButton
+          label="Remove row"
+          disabled={table.rows <= 1}
+          onClick={() => run((c) => c.deleteRow())}
+        >
+          Remove row
+        </ToolButton>
+        <ToolButton
+          label="Add column to the right"
+          disabled={table.columns >= tableLimits.columns}
+          onClick={() => run((c) => c.addColumnAfter())}
+        >
+          Add column
+        </ToolButton>
+        <ToolButton
+          label="Remove column"
+          disabled={table.columns <= 1}
+          onClick={() => run((c) => c.deleteColumn())}
+        >
+          Remove column
+        </ToolButton>
+        <ToolButton
+          label="Header row"
+          pressed={table.header}
+          onClick={() => run((c) => c.toggleHeaderRow())}
+        >
+          Header row
+        </ToolButton>
+        <ToolButton
+          label="Edit table caption"
+          pressed={captionOpen}
+          expanded={captionOpen}
+          onClick={onCaption}
+        >
+          Caption
+        </ToolButton>
+        <ToolButton label="Delete table" onClick={() => run((c) => c.deleteTable())}>
+          Delete table
+        </ToolButton>
+      </div>
+      <p className="px-3 pb-2 text-sm text-muted">
+        {table.caption ? `Caption: ${table.caption}. ` : ""}Tab moves to the next cell. Up to{" "}
+        {tableLimits.columns} columns and {tableLimits.rows} rows.
+        {overLimit && (
+          <span className="font-semibold text-danger">
+            {" "}
+            This table is too big: remove rows or columns before saving.
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function CaptionPanel({
+  editor,
+  current,
+  onClose,
+}: {
+  editor: Editor;
+  current: string;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(current);
+  function apply() {
+    editor
+      .chain()
+      .focus()
+      .updateAttributes("table", { caption: value.trim() || null })
+      .run();
+    onClose();
+  }
+  return (
+    <div className="space-y-3 border-b border-line bg-brand-tint/50 p-4">
+      <Field
+        label="Table caption"
+        hint="Optional. A short title shown above the table and read out by screen readers."
+      >
+        {({ id, describedBy }) => (
+          <Input
+            id={id}
+            value={value}
+            autoFocus
+            maxLength={tableLimits.caption}
+            aria-describedby={describedBy}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                apply();
+              }
+              if (e.key === "Escape") onClose();
+            }}
+          />
+        )}
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={apply}>
+          Save caption
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
 

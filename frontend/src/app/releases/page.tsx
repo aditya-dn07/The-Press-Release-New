@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccentBar } from "@/components/AccentBar";
-import { Card } from "@/components/Card";
+import { ButtonLink } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
 import { Filters, type ArchiveFilters } from "@/components/Filters";
 import { Notice } from "@/components/Notice";
 import { Pagination } from "@/components/Pagination";
@@ -111,20 +111,26 @@ export default async function ArchivePage({ searchParams }: PageProps<"/releases
               {values.q ? ` matching “${values.q}”` : ""}
             </h2>
             {results.data.items.length === 0 ? (
-              <Card className="space-y-3 p-8 text-center">
+              <EmptyState
+                art={filtered ? "search" : "documents"}
+                headingLevel={3}
+                title={filtered ? "Nothing matches yet" : "No releases yet"}
+                action={
+                  filtered && (
+                    <ButtonLink href="/releases" variant="secondary">
+                      See all releases
+                    </ButtonLink>
+                  )
+                }
+              >
                 <p>
                   {filtered
                     ? page > 1
                       ? "There are no more results on this page."
-                      : "Nothing matches these filters. Try fewer words or a wider date range."
+                      : "Try fewer words, another industry or region, or a wider date range."
                     : "No releases have been published yet. Please check back soon."}
                 </p>
-                {filtered && (
-                  <p>
-                    <Link href="/releases">See all releases</Link>
-                  </p>
-                )}
-              </Card>
+              </EmptyState>
             ) : (
               <ReleaseGrid releases={results.data.items} headingLevel={3} />
             )}

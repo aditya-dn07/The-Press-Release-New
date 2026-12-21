@@ -19,7 +19,7 @@ export const portals = {
     label: "Admin login",
     loginHref: "/admin/login",
     registerHref: null,
-    home: "/admin",
+    home: "/admin/overview",
   },
 } as const satisfies Record<
   Portal,

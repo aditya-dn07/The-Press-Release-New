@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/Button";
@@ -9,7 +10,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 import { useSession } from "@/components/SessionProvider";
 import { apiSend } from "@/lib/api";
 import type { User } from "@/lib/types";
-import { portals } from "@/lib/portals";
+import { portals, withNext } from "@/lib/portals";
 import { formValues, useApiForm } from "@/lib/useApiForm";
 
 /** Register form for one portal. There is no role choice: each portal registers one role. */
@@ -49,6 +50,7 @@ export function RegisterForm({ kind, next }: { kind: "reader" | "publisher"; nex
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"
@@ -69,7 +71,16 @@ export function RegisterForm({ kind, next }: { kind: "reader" | "publisher"; nex
     >
       {errors.message && (
         <div ref={messageRef} tabIndex={-1}>
-          <Notice tone="error" title={errors.message} />
+          <Notice tone="error" title={errors.message}>
+            {errors.code === "EMAIL_TAKEN" && (
+              <Link
+                href={withNext(portals[kind].loginHref, next)}
+                className="inline-flex min-h-11 items-center font-semibold"
+              >
+                Log in instead
+              </Link>
+            )}
+          </Notice>
         </div>
       )}
 

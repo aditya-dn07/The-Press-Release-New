@@ -126,6 +126,24 @@ const portalRole: Record<Portal, Role> = {
 const invalidCredentials = () =>
   new AppError(401, "INVALID_CREDENTIALS", "The email or password is incorrect");
 
+const notRegistered = (portal: "reader" | "publisher" | "admin") =>
+  new AppError(
+    401,
+    "NOT_REGISTERED",
+    portal === "publisher"
+      ? "You are not registered yet. Check the email address, or create a publisher account."
+      : "You are not registered yet. Check the email address, or create a free reader account.",
+    { email: "No account uses this email address." },
+  );
+
+const wrongPassword = () =>
+  new AppError(
+    401,
+    "WRONG_PASSWORD",
+    "The password is incorrect. Try again, or reset it with Forgot your password.",
+    { password: "This password is incorrect." },
+  );
+
 /** The admin portal gets a stricter limit on top of the general login limits. */
 const adminPortalLimit: RequestHandler = (req, res, next) => {
   if (req.body?.portal !== "admin") return next();
@@ -133,10 +151,11 @@ const adminPortalLimit: RequestHandler = (req, res, next) => {
   byIp(req, res, (err) => (err ? next(err) : byEmail(req, res, next)));
 };
 
-// FR-02: one error message for unknown email and wrong password. Each role has its own portal;
-// a reader or publisher who uses the other one is told where to go, but only after the password
-// is verified. The admin portal never says more than "incorrect", and other portals never reveal
-// that an email belongs to the admin.
+// FR-02: the reader and publisher portals say whether the email is not registered or the
+// password is wrong (registration already reveals whether an email is taken, so this hides
+// nothing more). A reader or publisher who uses the other portal is told where to go, but only
+// after the password is verified. The admin portal never says more than "incorrect", and the
+// public portals treat the admin's email as not registered, so it is never revealed.
 authRouter.post(
   "/login",
   ...rateLimits.login,
@@ -144,14 +163,18 @@ authRouter.post(
   validateBody(loginSchema),
   async (req, res) => {
     const { email, password, portal } = req.body as z.infer<typeof loginSchema>;
-    const user = await prisma.user.findUnique({ where: { email } });
+    const found = await prisma.user.findUnique({ where: { email } });
+    // On a public portal the admin account does not exist.
+    const user = portal !== "admin" && found?.role === "ADMIN" ? null : found;
     const ok = user
       ? await checkPassword(password, user.passwordHash)
       : await checkDummyPassword(password);
-    if (!user || !ok) throw invalidCredentials();
+    if (portal === "admin" && (!user || !ok)) throw invalidCredentials();
+    if (!user) throw notRegistered(portal);
+    if (!ok) throw wrongPassword();
 
     if (user.role !== portalRole[portal]) {
-      if (portal === "admin" || user.role === "ADMIN") throw invalidCredentials();
+      if (portal === "admin") throw invalidCredentials();
       const publisher = user.role === "PUBLISHER";
       throw new AppError(
         403,

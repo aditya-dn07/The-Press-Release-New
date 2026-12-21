@@ -217,6 +217,7 @@ CLOUDINARY_API_SECRET=
 
 ADMIN_EMAIL=admin@example.com                  # the one admin login, synced on every start (7.5)
 ADMIN_PASSWORD=change_me_please_123            # at least 10 characters, or the backend will not start
+LOGIN_LIMIT_PER_IP=10                          # login attempts per IP per 15 min; above 10 refused in production
 SHOW_DEMO_CONTENT=true                         # false in production unless wanted
 ```
 
@@ -365,7 +366,7 @@ Notes:
 
 ### 7.1 Sessions
 - Register: validate, lowercase the email, hash the password with **bcryptjs (cost 12)**, create the user (and the organisation for publishers) in one transaction, send the verification email.
-- Login: constant-time comparison; the same error message for unknown email and wrong password. The body names the **portal** (`reader`, `publisher`, `admin`). Only after the password is verified is the role compared with the portal: a reader or publisher on the other portal gets `403 WRONG_PORTAL` naming the right one; the admin portal, and the admin account on any other portal, always get the generic `401 INVALID_CREDENTIALS`. No cookie is set on a mismatch.
+- Login: constant-time comparison (an unknown email still checks a dummy hash). Reader and publisher portals say `NOT_REGISTERED` for an unknown email and `WRONG_PASSWORD` for a wrong password; registration already answers `EMAIL_TAKEN`, so this reveals nothing new, and the per email and per IP limits still apply. The admin account is treated as not registered on those portals. The body names the **portal** (`reader`, `publisher`, `admin`). Only after the password is verified is the role compared with the portal: a reader or publisher on the other portal gets `403 WRONG_PORTAL` naming the right one; the admin portal, and the admin account on any other portal, always get the generic `401 INVALID_CREDENTIALS`. No cookie is set on a mismatch.
 - On success the server sets a cookie `tpr_session` containing a signed JWT (HS256) with `sub` (user id) and `exp` (7 days).
   Cookie attributes: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `COOKIE_SECURE=true`.
 - `loadUser` middleware runs on every request: verifies the JWT, loads the user from the database (so role changes and suspensions apply immediately), and attaches `req.user`.
@@ -391,7 +392,7 @@ A publisher requesting another organisation's release gets **404** (not 403) so 
 
 ### 7.4 Request protection
 - **CSRF:** `SameSite=Lax` cookies plus an `origin` middleware that rejects any `POST`, `PUT`, `PATCH` or `DELETE` whose `Origin` header is present and is not `FRONTEND_URL`. All state changes use these methods, never `GET`.
-- **Rate limits** (per IP, plus per email where relevant): login 10 per 15 minutes, and the admin portal also 5 per 15 minutes; register 5 per hour; forgot-password 5 per hour; contact 5 per hour; uploads 30 per hour per user; general API 300 per minute.
+- **Rate limits** (per IP, plus per email where relevant): login 10 per 15 minutes (per IP from `LOGIN_LIMIT_PER_IP`, default 10, never above 10 in production; per email always 10), and the admin portal also 5 per 15 minutes; register 5 per hour; forgot-password 5 per hour; contact 5 per hour; uploads 30 per hour per user; general API 300 per minute. A limited request gets `429 RATE_LIMITED` with a message saying how long to wait and a `Retry-After` header.
 - `helmet` defaults; `x-powered-by` disabled; JSON body limit 1 MB (rich text bodies are well under this); `trust proxy` set correctly for Render.
 
 ### 7.5 The admin account
@@ -408,24 +409,24 @@ A publisher requesting another organisation's release gets **404** (not 403) so 
 ## 8. Rich text
 
 ### 8.1 Allowed content
-Exactly the set in PRD section 6.2: paragraph, bold, italic, heading levels 2 and 3, bullet list, ordered list, blockquote, link, image with alt and optional caption, horizontal rule.
+Exactly the set in PRD section 6.2: paragraph, bold, italic, heading levels 2 and 3, bullet list, ordered list, blockquote, link, image with alt and optional caption, horizontal rule, table (`table` with optional `caption` attribute, `tableRow`, `tableHeader`, `tableCell` from `@tiptap/extension-table`; cells hold exactly one paragraph).
 
 ### 8.2 Flow
 1. **Browser:** Tiptap editor (StarterKit configured to the allowed set, plus Link and a small custom Image node). The editor outputs JSON.
 2. **Save request:** the client sends `bodyJson` only.
 3. **Server (`richtext.service.ts`):**
    1. Build the ProseMirror schema from the same Tiptap extension list and call `schema.nodeFromJSON(json).check()`. Reject anything that is not valid for the schema (unknown node types, marks, attributes).
-   2. Enforce extra rules: links only `http`, `https`, `mailto`; images only from the Cloudinary account's domain; every image has non-empty alt text; maximum document depth and node count.
-   3. Render **HTML** with `generateHTML` from `@tiptap/html`, then pass through `sanitize-html` with a strict allow-list as a second layer. Add `rel="noopener noreferrer nofollow"` and `target="_blank"` to external links.
-   4. Extract **plain text** and **word count** from the same document.
+   2. Enforce extra rules: links only `http`, `https`, `mailto`; images only from the Cloudinary account's domain; every image has non-empty alt text; maximum document depth and node count; tables only in the main text (not in a list or quote), 1 to 40 rows, 1 to 8 cells per row and the same number in every row, `colspan` and `rowspan` 1, no `colwidth`, caption at most 200 characters.
+   3. Render **HTML** with `generateHTML` from `@tiptap/html`, then pass through `sanitize-html` with a strict allow-list as a second layer. Add `rel="noopener noreferrer nofollow"` and `target="_blank"` to external links. Tables are allowed as `table`, `caption`, `thead`, `tbody`, `tr`, `th` (with `scope` only) and `td`, never `style` or `class`.
+   4. Extract **plain text** and **word count** from the same document. Each table cell is its own line; table captions are added after the body text, so they are searchable and counted (the editor counts the same way).
    5. Store `bodyJson`, `bodyHtml`, `bodyText`, `wordCount`.
-4. **Public page:** renders the stored `bodyHtml` with a typographic stylesheet (`.prose`). Only server-generated, sanitised HTML is ever inserted into the page.
+4. **Public page:** renders the stored `bodyHtml` with a typographic stylesheet (`.prose`). `RichTextView` wraps each table in a focusable `role="region"` box (`.table-scroll`, named "Table: {caption}") that scrolls sideways. Only server-generated, sanitised HTML is ever inserted into the page.
 5. **Editor for later edits** loads `bodyJson`.
 
 The extension list lives in a small shared file copied into both apps. A backend test loads the frontend copy and fails if the two differ. (If the team later adds an npm workspace, this becomes a shared package.)
 
 ### 8.3 Pasting
-The editor strips unsupported formatting on paste (Tiptap handles this through the schema).
+The editor strips unsupported formatting on paste (Tiptap handles this through the schema). Pasted tables keep their text; merged cells are split and widths dropped (`colspan`, `rowspan` and `colwidth` always parse as 1, 1 and none).
 
 ## 9. Images
 
@@ -479,7 +480,7 @@ All paths are prefixed `/api`. Errors always have the shape `{ "error": { "code"
 
 **Public**
 - `GET /public/releases`, `GET /public/releases/:organisation/:slug` (includes related releases), `GET /public/legacy-releases/:slug` (old address lookup for the 301)
-- `GET /public/featured`, `GET /public/taxonomy` (industries and regions)
+- `GET /public/featured`, `GET /public/taxonomy` (industries with their count of public releases, and regions)
 - `POST /contact`
 - `GET /health`
 
@@ -498,6 +499,7 @@ All paths are prefixed `/api`. Errors always have the shape `{ "error": { "code"
 - `GET /admin/releases?status=PENDING`, `GET /admin/releases/:ref`
 - `POST /admin/releases/:ref/approve`, `POST /admin/releases/:ref/reject` (`{ reason }`)
 - `POST /admin/releases/:ref/unpublish` (`{ reason }`), `POST /admin/releases/:ref/feature` (`{ featured }`)
+- `GET /admin/overview` (FR-39 counts, `services/admin-overview.service.ts`)
 - `GET /admin/organisations?status=`, `POST /admin/organisations/:id/verify`, `/suspend`, `/reactivate`
 
 ### Status transitions
@@ -788,7 +790,7 @@ Observed, not changed: saving, submitting and logging in take 3 to 12 seconds lo
 
 - **Backend.** `POST /auth/register` was replaced by `/auth/register/reader` and `/auth/register/publisher` (the old path now returns 404). `POST /auth/login` requires `portal`; the role check runs only after bcrypt, so the portal answer never helps guess passwords. `WRONG_PORTAL` returns `fields.portal` so the page can link to the right portal. **Decision:** the admin account on the reader or publisher portal gets the generic error too, so those portals never reveal which email is the admin's. The stricter admin limit (`rateLimits.adminLogin`, 5 per 15 minutes per IP and per email) runs in addition to the general login limits.
 - **Emails.** Verification and reset links carry `&portal=reader|publisher` (from the account's role) and name the right login page; the organisation-verified email names Publisher login.
-- **Frontend.** `lib/portals.ts` holds each portal's addresses and `loginPortalFor(path)`, used by `proxy.ts` (now also covering `/publisher/*`, with the three login and register pages left public) and by the server-side `requirePublisher`, `requireAdmin` and page redirects. `PortalShell` gives each portal its badge, panel colour and card stripe; `LoginForm` and `RegisterForm` moved to `components/` and take the portal. The old `/register?role=publisher` redirects to `/publisher/register`. After login with no `next`, readers go home, publishers to `/dashboard`, the admin to `/admin`. The login page explains why the visitor is there ("Please log in to continue", or the Save reason). The footer's Publish group gained "Publisher login"; nothing public links to `/admin/login`. The admin login has no Forgot link (section 7.5).
+- **Frontend.** `lib/portals.ts` holds each portal's addresses and `loginPortalFor(path)`, used by `proxy.ts` (now also covering `/publisher/*`, with the three login and register pages left public) and by the server-side `requirePublisher`, `requireAdmin` and page redirects. `PortalShell` gives each portal its badge, panel colour and card stripe; `LoginForm` and `RegisterForm` moved to `components/` and take the portal. The old `/register?role=publisher` redirects to `/publisher/register`. After login with no `next`, readers go home, publishers to `/dashboard`, the admin to `/admin` (since the admin overview, `/admin/overview`). The login page explains why the visitor is there ("Please log in to continue", or the Save reason). The footer's Publish group gained "Publisher login"; nothing public links to `/admin/login`. The admin login has no Forgot link (section 7.5).
 - **Tests.** `test/portals.test.ts` (14 tests): register per role, role field ignored, portal required, each portal's success, both mismatch messages only after a correct password, generic admin errors, admin hidden from other portals, email links. Playwright: `e2e/accounts.spec.ts` (redirects with `next` for six protected paths, headings and cross links, old register link, no public admin link, publisher on Reader login sent to Publisher login and back to `next`, generic admin error); the journey now registers through `/publisher/register` and the admin logs in at `/admin/login`; the keyboard test uses the admin portal. UI audit adds `login-required`, `publisher-login`, `publisher-register`, `admin-login` and `forgot-password-publisher`.
 
 ### Change 3: readable slugs and URLs (done, 21 December 2026)
@@ -800,3 +802,60 @@ Observed, not changed: saving, submitting and logging in take 3 to 12 seconds lo
 - **301.** `proxy.ts` sends a one-part `/releases/{slug}` to `GET /public/legacy-releases/:slug` and answers `301` to the new address (query kept); unknown or hidden releases fall through to the 404 page. Demo releases use their old seed slug as `legacySlug`.
 - **Structured data.** The release page adds `NewsArticle` JSON-LD (`headline`, `datePublished`, `dateModified`, publisher, canonical URL) for non-demo releases only. **Decision:** demo releases get none, as they are not real news.
 - **Tests.** `test/slugs.test.ts` (14: accents and special letters, non-Latin fallback, 60-character cut, long Maori title, codes, `-2`/`-3` clashes, same slug in two organisations, slug kept after unpublish and on organisation rename, ref lookup with a stale title, other organisation 404, legacy lookup); email, public, admin and release tests updated. Playwright `e2e/urls.spec.ts` (301 from an old demo address, card links, canonical and JSON-LD, no UUIDs in dashboard and admin addresses, stale title and raw id redirect); the journey checks the readable addresses.
+- **Found in checks.** The public card test still expected `organisation: { name }`; cards now carry the organisation slug too. Demo data must be re-seeded after every backend test run (the tests wipe users), or the old-address 301 has nothing to find. The dev rate limits (5 registrations an hour, 10 logins per 15 minutes) are in memory, so repeated local Playwright runs need a backend restart; the limits themselves are unchanged.
+
+### Change 4: tables in the rich text body (done, 21 December 2026)
+
+- **New library: `@tiptap/extension-table` 3.35.3** (both apps, same version as the other Tiptap packages). Reason: the official table nodes and the `prosemirror-tables` editing commands (add and remove rows and columns, header row, cell navigation, keeping tables rectangular after edits and pastes). Writing them by hand would mean re-implementing `prosemirror-tables`.
+- **Shared list.** `ReleaseTable` (caption attribute, renders `<table><caption><tbody>` with no style or `colgroup`, not resizable), `TableRow`, `ReleaseTableHeader` (`<th scope="col">`) and `ReleaseTableCell` (`<td>`). Cells hold exactly one paragraph, so only text, bold, italic and links fit. `colspan`, `rowspan` and `colwidth` are kept because `prosemirror-tables` needs them, but always parse as 1, 1 and none and are never rendered; the server refuses other values. `tableLimits` (8 columns, 40 rows, caption 200) lives in the shared file so the editor and the server use one number.
+- **Server.** `checkTable` refuses empty tables or rows, more than 40 rows or 8 cells in a row, rows of different lengths and merged cells (checked first, as merges are the usual cause of uneven rows); tables may only sit directly in the document, not in a list or quote. Sanitiser allow list adds `table`, `caption`, `thead`, `tbody`, `tr`, `th` (`scope` only) and `td`. **Decision:** `caption` is allowed besides the tags listed in the request, because a visible caption is the accessible name of a table; it is optional.
+- **Editor.** A Table button inserts a 3 by 3 table with a header row (disabled inside lists and quotes). While the cursor is in a table, a second toolbar ("Table") offers Add row, Remove row, Add column, Remove column, Header row (pressed state), Caption and Delete table, with the size shown and buttons disabled at the limits. **Decision:** Tab moves to the next cell but does not add rows at the end of the table (the Tiptap default); from the last cell Tab leaves the editor, so the table is never a keyboard trap.
+- **Words and text.** Each cell is a line of `bodyText`; captions are appended, so they are counted and searched. The editor counts the same way.
+- **Public pages.** `RichTextView` wraps each table in `<div class="table-scroll" role="region" tabindex="0" aria-label="Table: {caption}">` at render time (stored HTML stays tables only). Styles: navy header row with white text, light borders, striped rows, caption above in navy, focus ring on the region, cells at least 7em wide so a wide table scrolls inside its box at 360 px.
+- **Tests.** `test/tables.test.ts` (10: rendered markup without style or spans, word count and text, the largest allowed table, schema in the shared list, over the limits, merged cells, widths, uneven rows, unknown attributes, long caption, block content in cells, tables in lists and quotes, empty tables, escaped markup); the old "tables are rejected" check now uses an unknown node. The journey builds a table with the toolbar and keyboard and checks it on the public page at 360 px; the UI audit adds `release-edit-table` (cursor in a table, 8 column table) and `admin-review-table` (the table as readers see it).
+
+### Change 5: site header (done, 21 December 2026)
+
+- **Components.** `SiteHeader` (client) replaces `NavLinks` and `SessionActions`, which were removed; `Header` now just renders it. New icons: `SearchIcon`, `MenuIcon`, `CloseIcon`, `ChevronDown`. `mainNav` gained About.
+- **Pattern. Decision:** menus are disclosure buttons (`aria-expanded`, `aria-controls`) holding ordinary links, not ARIA `role="menu"` widgets: Tab moves through the items, Escape closes and returns focus, a click outside or moving focus away closes them. This is the simpler pattern recommended for site navigation and needs no arrow-key handling.
+- **Drawer.** `role="dialog"` with `aria-modal`, labelled by its "Menu" heading; focus goes to Close on open, Tab and Shift+Tab wrap inside, Escape or the backdrop closes it and focus returns to the menu button; `body` overflow is hidden while open and restored after. Panels remember the path they were opened on, so any navigation closes them without an effect.
+- **Search.** The desktop field and the mobile search panel are plain GET forms to `/releases?q=`, so they work before JavaScript loads. **Decision:** below 1024 px the search button opens a search row under the header (focus in the field) rather than jumping to the archive page.
+- **Account menu.** Shows initials (first and last word of the name) on a navy circle; the accessible name is "Account menu". Logged-in pages no longer show a separate Dashboard, Admin or Shortlist button in the header; those links are in the menu. **Decision:** the Publish button is shown to logged-out visitors only.
+- **Sticky.** `position: sticky` with a shadow after 4 px of scroll; the transition is off with reduced motion.
+- **Tests.** `e2e/header.spec.ts`: desktop nav, current page, Publish link, Log in menu by keyboard (Enter, Tab, Escape, focus return) and by mouse (outside click), header search; sticky and shadow; the account menu for each role (initials, the right links only, Account marked current, Log out); mobile search button, drawer focus, focus trap over 12 Tabs, 44 px controls, Escape, scroll lock and release, closing on navigation; axe on the open drawer at 360, 390 and 768. The journey and keyboard tests now check for the account menu instead of a visible Log out button.
+
+### Change 6: editorial redesign and the copy rule (done, 21 December 2026)
+
+- **Tokens.** `globals.css` adds the derived tints from PRD 4.8 (`navy-mid`, `brand-soft`, `navy-wash`), two shadows (`card`, `lift`) and three utilities: `bg-navy-gradient` (hero, publisher call to action, footer, cards without an image), `lift` (2 px rise and deeper shadow on hover, no movement with reduced motion) and `focus-ring-within` (the whole card shows the focus ring when its link has keyboard focus). Logo, fonts and the core palette are unchanged.
+- **Homepage.** Navy hero with headline, tagline, a labelled GET search form and two actions (Browse releases, Publish a release), plus a decorative SVG at 1024 px and up. The lead featured release is a large card (image beside the text from 1024 px), then the other featured ones, then up to six latest releases not already featured, industry cards with an inline icon and a count, three how it works steps, and a publisher call to action.
+- **API.** `GET /public/taxonomy` returns `count` on each industry: the number of releases matching `publicReleaseWhere()`, from one `groupBy`. Regions are unchanged. Test in `public.test.ts`.
+- **Cards.** `ReleaseCard` has a `feature` variant; cards lift on hover, the image zooms slightly, and a card without an image shows a navy panel with the industry name instead of a blank box.
+- **Release page.** The byline is a tinted block with the logo or an initial; quotes have a tinted panel and a decorative opening mark; list markers are blue; the media contact is a panel and the boilerplate has a blue rule. Tables keep the Change 4 styles.
+- **Archive.** `FilterPanel` shows the filters inline from 1024 px and behind a "Filters" button with an active count below that; the drawer is a modal dialog (`useModal`: focus to Close, Tab wraps, Escape and the backdrop close it and return focus, scroll lock). Before hydration the filters render inline, so the form works without JavaScript. Search stays outside the drawer.
+- **Dashboard and admin queue.** `StatusSummary` cards (count, label, coloured stripe, `aria-current` on the active one) replace the filter pills. Lists are rows in one bordered panel with a header row from 768 px. **Decision:** rows stay a list rather than a `<table>`, because each publisher row holds several actions and a delete confirmation that do not fit table cells at 360 px. The admin queue shows how long a pending release has waited (`ageOf`), in warning colour from 2 days, and a Review (pending) or Open button whose name includes the title.
+- **Empty states.** `EmptyState` (inline SVG, heading, text, optional action, dashed brand soft border) on the homepage, archive, dashboard, admin queue and shortlist.
+- **Copy rule.** `backend/test/copy-rule.test.ts` scans frontend source and public files, seed and demo content, email templates and API messages for em and en dashes (characters, entities and escapes) and for hyphens used as spaced separators in visible strings. The codebase already passed; new copy was written to it.
+- **UX audit.** The ui-ux-pro-max skill was used only as an audit (hero with search and a closing call to action, 4.5:1 contrast on actions, 44 px targets, reduced motion, empty states with a message and an action); its palette and font suggestions were not used.
+- **Tests.** `e2e/redesign.spec.ts` (homepage sections and actions, lead card layout, industry counts and icons, card hover and focus ring, reduced motion, the filter drawer at 360 px with focus trap, Escape and submit, inline filters at 1280 px, empty search state, dashboard summary cards, admin queue actions). The journey uses exact title matches for admin links (the Review button name contains the title) and the new shortlist empty heading.
+- **Found in checks.** Forms handled by JavaScript had no `method`, so a submit before hydration (a slow first load) became a GET that put the password in the address bar and server logs. Every such form now has `method="post"` (the search forms stay GET); `accounts.spec.ts` checks the five login and register pages. The journey locator for the admin "Published" filter now targets the status card, and admin links use exact title matches.
+
+### Admin overview and admin UI (done, 21 December 2026)
+
+- **Why.** The owner asked for a proper admin dashboard: how many readers and publishers there are, and which publishers have how many releases live.
+- **API.** `GET /admin/overview` builds everything from grouped counts (users by role, unconfirmed and new in 30 days; organisations and releases by status; releases per organisation and status with the latest `publishedAt`). No emails are returned. Publishers are sorted by live releases, then all releases, then name, capped at 100 rows. Tests: `test/admin-overview.test.ts` (admin only, every count, ordering, no emails, an empty site).
+- **Scope. Decision:** counts on screen only. No CSV, no date-range reports and no view analytics, which PRD section 10 keeps for later phases.
+- **Pages.** `/admin/overview` (FR-39): four stat cards (Readers, Publishers, Live releases, Waiting for review, the last turning amber when the oldest has waited 2 days), status breakdowns with text counts and percentages (the bars are decorative), and the publisher table (a real `<table>` with row headers in a focusable scroll region from 768 px; one card per publisher below that). The owner's name is left out when it repeats the organisation name.
+- **Navigation. Decision:** the admin now lands on the overview after login and from the account menu (`portals.admin.home`); `/admin` stays the review queue, so decision redirects and bookmarks keep working. `AdminHeader` shows underlined section tabs (Overview, Review queue, Organisations) with `aria-current`, instead of pills that looked like the status filters.
+- **Organisations page.** Status summary cards, rows in one bordered panel with a status badge, and empty states, matching the queue. `FilterPills` was no longer used and was removed.
+- **Tests.** `redesign.spec.ts` checks the overview (tabs, stat cards, table sorted by live releases, link to the queue); the UI audit adds `admin-overview` at all four widths; the journey reaches the organisations page through the overview and the section tabs.
+
+### Clear form errors (done, 21 December 2026)
+
+- **Why.** The owner asked that login say whether the visitor is not registered or typed the wrong password, and that rate limits are handled properly in forms.
+- **Decision (reverses part of FR-02).** Reader and publisher logins now answer `NOT_REGISTERED` (with "Create a reader account" or "Create a publisher account") or `WRONG_PASSWORD` (with "Reset your password"), each also shown under its field, focus on that field, typed values kept. Registration already said "An account with this email already exists", so separate messages expose no more than before; the 10 per 15 minutes limits per IP and per email still slow guessing. The admin portal keeps one generic message, and the public portals treat the admin email as not registered.
+- **Rate limits.** The 429 message now says how long to wait (`rateLimitMessage`: a minute, N minutes, N hours, from the limiter's reset time) and sets `Retry-After`. Every form shows it through `useApiForm`. `toApiError` gives clear messages when a proxy answers without the API's JSON (429, 502 to 504 "may be waking up", other 5xx).
+- **Signup.** An email already registered shows "Log in instead" linking to that portal's login.
+- **Tests.** `test/rate-limit.test.ts` (messages; the 11th login attempt gets 429 with the wait and `Retry-After`, limits switched on for that file only); `auth.test.ts` and `portals.test.ts` cover the two new codes and that the admin email looks unregistered on public portals; `accounts.spec.ts` checks both messages, focus, links and kept values in the browser, and the "Log in instead" link.
+- **Found in checks.** With the new tests, the full Playwright run went over the admin login limit (5 per 15 minutes per IP): after any failure Playwright starts a new worker, which forgot its in-memory sessions and logged in again, so one failure turned into many. `e2e/helpers.ts` now also keeps each role's session in a file in the system temp folder (`tpr-e2e-sessions`, outside the project) and reuses it only if `/api/auth/me` still returns that role. The limits themselves are unchanged.
+- **Found in checks.** The full suite also went over the per IP login limit (10 per 15 minutes for every portal together) once the new error tests added three attempts. **Decision:** the per IP login limit is now the `LOGIN_LIMIT_PER_IP` setting, default 10; the backend refuses to start in production with a value above 10, and only this project's local test backend (`backend-4100` in `.claude/launch.json`) sets 100. The per email limit (10) and the admin portal limit (5) are unchanged everywhere. Tested in `rate-limit.test.ts`.
+- **Found in checks.** `FilterPanel` rendered different elements before and after hydration, so React rebuilt the filter fields and a filter chosen while the page was loading was lost (the journey's Industry choice). It now renders the same elements in both states (the Filters button is `hidden` until hydrated), so the fields are kept. The journey covers it.

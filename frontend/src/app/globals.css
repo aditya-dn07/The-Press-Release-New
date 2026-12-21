@@ -19,6 +19,13 @@
   --color-success: #1b7f4b;
   --color-warning: #a15c00;
   --color-danger: #b42318;
+  /* Derived tints (Change 6, PRD 4.8): mixed from the palette above, for depth only. */
+  --color-navy-mid: #0a2d6e;
+  --color-brand-soft: #c7d7f2;
+  --color-navy-wash: #f0f4fa;
+
+  --shadow-card: 0 1px 2px rgb(0 30 80 / 0.06);
+  --shadow-lift: 0 10px 28px -8px rgb(0 30 80 / 0.22);
 
   --radius-card: 8px;
   --tracking-label: 0.14em;
@@ -37,6 +44,39 @@
   padding-inline: 1rem;
   @variant sm {
     padding-inline: 1.5rem;
+  }
+}
+
+/* The navy gradient for the hero, the publisher call to action and the footer. */
+@utility bg-navy-gradient {
+  background-color: var(--color-navy);
+  background-image:
+    radial-gradient(60rem 30rem at 100% 0%, rgb(0 70 182 / 0.35), transparent 60%),
+    linear-gradient(135deg, var(--color-navy), var(--color-navy-mid));
+}
+
+/* Cards that respond to the pointer: a small lift and a deeper shadow (off with reduced motion). */
+@utility lift {
+  transition:
+    transform 200ms ease-out,
+    box-shadow 200ms ease-out,
+    border-color 150ms ease-out;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+/* A card whose inner link has keyboard focus shows the focus ring around the whole card. */
+@utility focus-ring-within {
+  &:has(:focus-visible) {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
   }
 }
 
@@ -162,11 +202,30 @@
     margin-top: 0.35em;
   }
   .prose blockquote {
+    position: relative;
     border-left: 4px solid var(--color-brand);
-    padding-left: 1em;
+    background-color: var(--color-navy-wash);
+    border-radius: 0 var(--radius-card) var(--radius-card) 0;
+    padding: 1.25em 1.25em 1.25em 3em;
     color: var(--color-navy);
     font-family: var(--font-serif);
     font-size: 1.15em;
+  }
+  .prose blockquote::before {
+    content: "\201C"; /* opening quotation mark, decorative */
+    position: absolute;
+    left: 0.35em;
+    top: 0.05em;
+    font-size: 3em;
+    line-height: 1;
+    color: var(--color-brand);
+  }
+  .prose ul > li::marker {
+    color: var(--color-brand);
+  }
+  .prose ol > li::marker {
+    color: var(--color-brand);
+    font-weight: 600;
   }
   .prose hr {
     border: 0;
@@ -182,6 +241,64 @@
     margin-top: 0.5em;
     font-size: 0.875rem;
     color: var(--color-muted);
+  }
+
+  /* Tables: on public pages each sits in a focusable .table-scroll box. In the editor the
+     editable area itself scrolls sideways, as it is already focusable (axe
+     scrollable-region-focusable). */
+  .prose .table-scroll,
+  .ProseMirror.prose {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .prose .table-scroll {
+    border-radius: var(--radius-card);
+  }
+  .prose .table-scroll:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  .prose caption {
+    caption-side: top;
+    text-align: left;
+    padding-bottom: 0.5em;
+    font-weight: 600;
+    color: var(--color-navy);
+  }
+  .prose th,
+  .prose td {
+    border: 1px solid var(--color-line);
+    padding: 0.5em 0.75em;
+    text-align: left;
+    vertical-align: top;
+    min-width: 7em;
+  }
+  .prose th {
+    background-color: var(--color-navy);
+    border-color: var(--color-navy);
+    color: var(--color-white);
+    font-weight: 600;
+  }
+  .prose th a {
+    color: inherit;
+  }
+  .prose tr:nth-child(even) td {
+    background-color: var(--color-surface);
+  }
+  .prose td > p,
+  .prose th > p {
+    margin: 0;
+  }
+  /* Editor only: cells picked with a drag or Shift+arrows. */
+  .prose .selectedCell {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
   }
 
   /* Editor only: a selected image gets the focus colour so it is clear what Delete will remove. */

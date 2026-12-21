@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 
-type FormErrors = { message: string | null; fields: Record<string, string> };
+/** `code` is the API error code (for example NOT_REGISTERED or RATE_LIMITED), for links. */
+type FormErrors = { message: string | null; fields: Record<string, string>; code?: string };
 
 /**
  * Submit state for forms that post to the API: one request at a time, server errors mapped to
@@ -37,6 +38,7 @@ export function useApiForm() {
       const fields = apiError.fields ?? {};
       const hasFields = Object.keys(fields).length > 0;
       setErrors({
+        code: apiError.code,
         message:
           hasFields && apiError.code === "VALIDATION_ERROR" && options.focus !== "message"
             ? "Please correct the highlighted fields."

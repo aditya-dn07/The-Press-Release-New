@@ -26,6 +26,7 @@ export function ForgotPasswordForm({ portal }: { portal: "reader" | "publisher" 
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"

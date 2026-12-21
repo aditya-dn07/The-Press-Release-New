@@ -3,7 +3,7 @@ import { footerNav, siteConfig } from "@/lib/config";
 
 export function Footer() {
   return (
-    <footer className="on-navy bg-navy text-white">
+    <footer className="on-navy bg-navy-gradient text-white">
       <div className="page-container grid gap-10 py-12 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="space-y-3">
           <p className="font-serif text-2xl font-bold">{siteConfig.name}</p>

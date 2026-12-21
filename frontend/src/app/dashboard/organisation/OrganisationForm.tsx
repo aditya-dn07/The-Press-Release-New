@@ -55,6 +55,7 @@ export function OrganisationForm({ organisation: org }: { organisation: Organisa
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-6"

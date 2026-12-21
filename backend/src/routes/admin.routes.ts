@@ -11,6 +11,7 @@ import {
   setFeatured,
   unpublishRelease,
 } from "../services/admin.service.js";
+import { adminOverview } from "../services/admin-overview.service.js";
 import { resolveReleaseId } from "../services/release.service.js";
 import {
   adminOrganisationQuery,
@@ -25,6 +26,11 @@ export const adminRouter = Router();
 adminRouter.use(requireRole("ADMIN"));
 
 type IdRequest = Request<{ id: string }>;
+
+// Counts for the admin overview page (FR-39).
+adminRouter.get("/overview", async (_req, res) => {
+  res.json(await adminOverview());
+});
 
 adminRouter.get("/releases", async (req, res) => {
   const { status } = adminReleaseQuery.parse(req.query);

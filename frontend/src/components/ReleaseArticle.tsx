@@ -60,14 +60,23 @@ export function ReleaseArticle({
           {r.title}
         </Title>
         <p className="text-lg text-charcoal sm:text-xl">{r.summary}</p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-y border-line py-4">
-          {org?.logoUrl && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-line bg-navy-wash px-4 py-4 sm:px-5">
+          {org?.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- Cloudinary resizes on delivery
             <img
               src={imageVariant(org.logoUrl, "thumb")}
               alt=""
               className="size-12 rounded-card border border-line bg-white object-contain"
             />
+          ) : (
+            org && (
+              <span
+                aria-hidden="true"
+                className="inline-flex size-12 shrink-0 items-center justify-center rounded-card bg-navy font-serif text-xl font-bold text-white"
+              >
+                {org.name.trim().charAt(0).toUpperCase()}
+              </span>
+            )
           )}
           <div className="min-w-0 flex-1 basis-56 text-sm">
             {org && <p className="font-semibold text-navy">{org.name}</p>}
@@ -99,12 +108,17 @@ export function ReleaseArticle({
 
       <RichTextView html={r.bodyHtml} />
 
-      <section className="space-y-2 border-t border-line pt-6">
+      <section className="space-y-2 rounded-card border border-line bg-surface p-5 sm:p-6">
         <Sub className="text-xl">Media contact</Sub>
         <p className="break-words">
-          {r.contactName}
-          <br />
-          <a href={`mailto:${r.contactEmail}`}>{r.contactEmail}</a>
+          {/* Drafts shown to the admin or publisher may not have a contact yet. */}
+          {r.contactName || (!r.contactEmail && "No media contact given yet.")}
+          {r.contactEmail && (
+            <>
+              <br />
+              <a href={`mailto:${r.contactEmail}`}>{r.contactEmail}</a>
+            </>
+          )}
           {r.contactPhone && (
             <>
               <br />
@@ -115,7 +129,7 @@ export function ReleaseArticle({
       </section>
 
       {r.boilerplate && (
-        <section className="space-y-2 border-t border-line pt-6">
+        <section className="space-y-2 border-l-4 border-brand pl-5">
           <Sub className="text-xl">About {org?.name ?? "the organisation"}</Sub>
           <p className="whitespace-pre-line">{r.boilerplate}</p>
           {org?.website && (

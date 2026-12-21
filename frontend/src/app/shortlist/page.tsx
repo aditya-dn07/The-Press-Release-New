@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { loginUrl } from "@/lib/portals";
 import { AccentBar } from "@/components/AccentBar";
 import { ButtonLink } from "@/components/Button";
-import { Card } from "@/components/Card";
+import { EmptyState } from "@/components/EmptyState";
 import { ReleaseCard } from "@/components/ReleaseCard";
 import { getCurrentUser, serverGet } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
@@ -35,12 +35,13 @@ export default async function ShortlistPage() {
         </div>
 
         {items.length === 0 ? (
-          <Card className="space-y-4 p-8 text-center">
-            <p>Nothing saved yet. Use the Save button on any release to keep it here.</p>
-            <div>
-              <ButtonLink href="/releases">Browse releases</ButtonLink>
-            </div>
-          </Card>
+          <EmptyState
+            art="bookmark"
+            title="Nothing saved yet"
+            action={<ButtonLink href="/releases">Browse releases</ButtonLink>}
+          >
+            <p>Use the Save button on any release to keep it here for later.</p>
+          </EmptyState>
         ) : (
           <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((item) => (

@@ -13,7 +13,10 @@ export type User = {
 export type ReleaseStatus = "DRAFT" | "PENDING" | "PUBLISHED" | "REJECTED" | "WITHDRAWN";
 
 export type TaxonomyItem = { id: string; name: string; slug: string };
-export type Taxonomy = { industries: TaxonomyItem[]; regions: TaxonomyItem[] };
+export type Taxonomy = {
+  industries: (TaxonomyItem & { count?: number })[];
+  regions: TaxonomyItem[];
+};
 
 /** Rich text document from the editor (Tiptap JSON). */
 export type RichTextDoc = { type: "doc"; content?: Record<string, unknown>[] };
@@ -192,4 +195,38 @@ export type PublicRelease = {
   industry: { name: string; slug: string };
   region: { name: string; slug: string };
   organisation: { name: string; slug: string; logoUrl: string | null; website: string | null };
+};
+
+/** GET /admin/overview (FR-39). */
+export type AdminOverview = {
+  users: {
+    readers: number;
+    publishers: number;
+    readersUnverified: number;
+    publishersUnverified: number;
+    newReaders30d: number;
+    newPublishers30d: number;
+  };
+  organisations: Record<OrganisationStatus, number> & { total: number };
+  releases: Record<ReleaseStatus, number> & {
+    total: number;
+    published30d: number;
+    featured: number;
+    oldestPendingAt: string | null;
+  };
+  publishers: {
+    id: string;
+    name: string;
+    slug: string;
+    status: OrganisationStatus;
+    ownerName: string;
+    isDemo: boolean;
+    live: number;
+    pending: number;
+    drafts: number;
+    total: number;
+    lastPublishedAt: string | null;
+    joinedAt: string;
+  }[];
+  publishersShown: number;
 };

@@ -72,8 +72,8 @@ describe("rich text: rejected content", () => {
     expect(rejection(doc({ type: "script", content: [text("alert(1)")] }))).toMatch(/not allowed/);
   });
 
-  it("rejects unknown nodes and marks (tables, code, colours)", () => {
-    expect(rejection(doc({ type: "table", content: [] }))).toMatch(/"table" is not allowed/);
+  it("rejects unknown nodes and marks (video, code, colours)", () => {
+    expect(rejection(doc({ type: "video", content: [] }))).toMatch(/"video" is not allowed/);
     expect(rejection(doc({ type: "codeBlock", content: [text("x")] }))).toMatch(/not allowed/);
     expect(
       rejection(doc(para(text("x", [{ type: "textStyle", attrs: { color: "red" } }])))),

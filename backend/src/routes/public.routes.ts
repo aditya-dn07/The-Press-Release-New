@@ -5,6 +5,7 @@ import {
   featuredReleases,
   findLegacyRelease,
   getPublicRelease,
+  publicReleaseWhere,
   searchReleases,
   sitemapEntries,
 } from "../services/public.service.js";
@@ -13,9 +14,10 @@ import { releaseQuerySchema } from "../validators/public.js";
 // Public reading routes: no login needed (TRD 7.3, 11, 12).
 export const publicRouter = Router();
 
-// Industries and regions for filters and forms.
+// Industries and regions for filters and forms. Industries carry the number of public releases
+// in each, for the homepage industry cards (Change 6).
 publicRouter.get("/taxonomy", async (_req, res) => {
-  const [industries, regions] = await Promise.all([
+  const [industries, regions, counts] = await Promise.all([
     prisma.industry.findMany({
       orderBy: { sortOrder: "asc" },
       select: { id: true, name: true, slug: true },
@@ -25,8 +27,17 @@ publicRouter.get("/taxonomy", async (_req, res) => {
       orderBy: { sortOrder: "asc" },
       select: { id: true, name: true, slug: true },
     }),
+    prisma.release.groupBy({
+      by: ["industryId"],
+      where: publicReleaseWhere(),
+      _count: { _all: true },
+    }),
   ]);
-  res.json({ industries, regions });
+  const count = new Map(counts.map((c) => [c.industryId, c._count._all]));
+  res.json({
+    industries: industries.map((i) => ({ ...i, count: count.get(i.id) ?? 0 })),
+    regions,
+  });
 });
 
 publicRouter.get("/releases", async (req, res) => {

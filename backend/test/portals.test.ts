@@ -122,7 +122,7 @@ describe("login portals", () => {
   it("says nothing about the portal until the password is right", async () => {
     const res = await login("paul@example.com", "wrong-password-123", "reader");
     expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe("INVALID_CREDENTIALS");
+    expect(res.body.error.code).toBe("WRONG_PASSWORD");
   });
 
   it("the admin portal gives the same generic error for any mismatch", async () => {
@@ -142,10 +142,22 @@ describe("login portals", () => {
 
   it("reader and publisher portals never reveal the admin account", async () => {
     for (const portal of ["reader", "publisher"]) {
-      const res = await login(adminSettings().email, adminSettings().password, portal);
-      expect(res.status).toBe(401);
-      expect(res.body.error.code).toBe("INVALID_CREDENTIALS");
+      const right = await login(adminSettings().email, adminSettings().password, portal);
+      const wrong = await login(adminSettings().email, "wrong-password-123", portal);
+      const unknown = await login("nobody@example.com", "wrong-password-123", portal);
+      for (const res of [right, wrong]) {
+        expect(res.status).toBe(401);
+        // Exactly what an unregistered email gets.
+        expect(res.body).toEqual(unknown.body);
+        expect(res.body.error.code).toBe("NOT_REGISTERED");
+        expect(res.headers["set-cookie"]).toBeUndefined();
+      }
     }
+  });
+
+  it("the publisher portal points an unregistered visitor to publisher sign up", async () => {
+    const res = await login("nobody@example.com", PASSWORD, "publisher");
+    expect(res.body.error.message).toMatch(/create a publisher account/);
   });
 
   it("the reset email links back to the account's portal", async () => {

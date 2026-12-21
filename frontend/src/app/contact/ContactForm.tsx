@@ -27,6 +27,7 @@ export function ContactForm({ defaultSubject = "" }: { defaultSubject?: string }
 
   return (
     <form
+      method="post"
       key={user?.id ?? "visitor"}
       ref={formRef}
       noValidate

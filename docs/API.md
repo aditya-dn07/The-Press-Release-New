@@ -18,12 +18,12 @@ Every error has the same shape and a matching HTTP status:
 | Status | Codes |
 |---|---|
 | 400 | `VALIDATION_ERROR` (with `fields`), `INVALID_JSON`, `INVALID_TOKEN` |
-| 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` |
+| 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` (admin portal), `NOT_REGISTERED`, `WRONG_PASSWORD` |
 | 403 | `FORBIDDEN`, `BAD_ORIGIN`, `EMAIL_NOT_VERIFIED`, `ORGANISATION_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` (also for another organisation's records) |
 | 409 | `EMAIL_TAKEN`, `RELEASE_LOCKED`, `INVALID_STATUS_CHANGE`, `STATUS_CHANGED` |
 | 413 | `PAYLOAD_TOO_LARGE`, `VALIDATION_ERROR` (image too large) |
-| 429 | `RATE_LIMITED` |
+| 429 | `RATE_LIMITED`: the message says how long to wait ("Please wait 12 minutes and try again"), and the `Retry-After` header gives the seconds |
 | 502 / 503 | `EMAIL_FAILED`, `UPLOAD_FAILED`, `UPLOADS_UNAVAILABLE`, `DATABASE_UNAVAILABLE` (the database could not be reached; try again shortly) |
 
 ## Objects
@@ -51,7 +51,7 @@ Every error has the same shape and a matching HTTP status:
 |---|---|---|
 | `POST /auth/register/reader` | `{ name, email, password }` | `201 { user, verificationEmailSent }`, sets the cookie. `409 EMAIL_TAKEN` |
 | `POST /auth/register/publisher` | `{ name, email, password, organisationName, organisationWebsite? }` | Same, and creates the `PENDING` organisation. There is no admin registration; a `role` field is ignored |
-| `POST /auth/login` | `{ email, password, portal: "reader" \| "publisher" \| "admin" }` | `200 { user }`, sets the cookie. `401 INVALID_CREDENTIALS` (same message for unknown email). Right password, wrong portal: `403 WRONG_PORTAL` "This is a publisher account, please use Publisher login." with `fields.portal` = the right portal (reader and publisher portals only). The admin portal answers every mismatch with `401 INVALID_CREDENTIALS`, and the reader and publisher portals do the same for the admin account. The admin portal has a stricter limit (5 per 15 minutes per IP and per email) |
+| `POST /auth/login` | `{ email, password, portal: "reader" \| "publisher" \| "admin" }` | `200 { user }`, sets the cookie. Reader and publisher portals: unknown email `401 NOT_REGISTERED` with `fields.email`; wrong password `401 WRONG_PASSWORD` with `fields.password`. Right password, wrong portal: `403 WRONG_PORTAL` "This is a publisher account, please use Publisher login." with `fields.portal` = the right portal (reader and publisher portals only). The admin portal answers every mismatch with `401 INVALID_CREDENTIALS`; the reader and publisher portals answer the admin account exactly as an unknown email (`NOT_REGISTERED`). The admin portal has a stricter limit (5 per 15 minutes per IP and per email) |
 | `POST /auth/logout` | none | `204`, clears the cookie |
 | `GET /auth/me` | | `200 { user }` or `200 { user: null }` when logged out |
 | `POST /auth/verify-email` | `{ token }` | `200 { user }`. `400 INVALID_TOKEN` if used, expired or unknown |
@@ -70,7 +70,7 @@ No login needed. Every public query uses `publicReleaseWhere()`: status `PUBLISH
 
 | Method and path | Result |
 |---|---|
-| `GET /public/taxonomy` | `{ industries: [{ id, name, slug }], regions: [{ id, name, slug }] }` (regions of the default country, "National" first) |
+| `GET /public/taxonomy` | `{ industries: [{ id, name, slug, count }], regions: [{ id, name, slug }] }` (regions of the default country, "National" first; `count` is the number of public releases in the industry) |
 | `GET /public/releases` | `{ items: [card], page, pageSize, total, totalPages }` (query below) |
 | `GET /public/releases/:organisation/:slug` | `{ release, related: [card] }`; `404` if not public. The page lives at `/releases/{organisation}/{slug}` |
 | `GET /public/legacy-releases/:slug` | `{ organisationSlug, slug }` for an address used before December 2026; `404` if unknown or not public. The frontend answers the old `/releases/{slug}` with a `301` to the new address |
@@ -180,6 +180,7 @@ unpublish writes a `ReleaseReview` row (who, when, why); the history is kept acr
 | `POST /admin/releases/:ref/reject` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PENDING` → `REJECTED`. Emails the publisher the reason |
 | `POST /admin/releases/:ref/unpublish` | `{ reason }` (20 to 2,000 characters) | `{ release }`. `PUBLISHED` → `WITHDRAWN`, unfeatured. `publishedAt` and the slug stay. No email |
 | `POST /admin/releases/:ref/feature` | `{ featured: true \| false }` | `{ release }`. Published releases only (`409` otherwise) |
+| `GET /admin/overview` | | `{ users: { readers, publishers, readersUnverified, publishersUnverified, newReaders30d, newPublishers30d }, organisations: { PENDING, VERIFIED, SUSPENDED, total }, releases: { DRAFT, PENDING, PUBLISHED, REJECTED, WITHDRAWN, total, published30d, featured, oldestPendingAt }, publishers: [{ id, name, slug, status, ownerName, isDemo, live, pending, drafts, total, lastPublishedAt, joinedAt }], publishersShown }`. Publishers sorted by live releases, then all releases, then name; at most 100. No emails |
 | `GET /admin/organisations?status=PENDING` | | `{ items: [{ id, name, slug, website, status, createdAt, owner: { name, email, emailVerified }, releaseCount }], counts: { PENDING, VERIFIED, SUSPENDED } }`. No `status` lists all |
 | `POST /admin/organisations/:id/verify` | none | `{ organisation: { id, status } }`. `PENDING` → `VERIFIED`; emails the publisher |
 | `POST /admin/organisations/:id/suspend` | none | `PENDING` or `VERIFIED` → `SUSPENDED` (its releases are hidden from public pages; it cannot submit) |

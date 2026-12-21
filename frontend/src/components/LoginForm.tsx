@@ -23,6 +23,7 @@ export function LoginForm({ portal, next }: { portal: Portal; next: string }) {
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"
@@ -40,6 +41,22 @@ export function LoginForm({ portal, next }: { portal: Portal; next: string }) {
       {errors.message && (
         <div ref={messageRef} tabIndex={-1}>
           <Notice tone="error" title={errors.message}>
+            {errors.code === "NOT_REGISTERED" && portals[portal].registerHref && (
+              <Link
+                href={withNext(portals[portal].registerHref, next)}
+                className="inline-flex min-h-11 items-center font-semibold"
+              >
+                {portal === "publisher" ? "Create a publisher account" : "Create a reader account"}
+              </Link>
+            )}
+            {errors.code === "WRONG_PASSWORD" && (
+              <Link
+                href={`/forgot-password?portal=${portal}`}
+                className="inline-flex min-h-11 items-center font-semibold"
+              >
+                Reset your password
+              </Link>
+            )}
             {rightPortal && portals[rightPortal] && (
               <Link
                 href={withNext(portals[rightPortal].loginHref, next)}

@@ -18,7 +18,7 @@
       "name": "backend-4100",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "backend", "run", "dev"],
-      "env": { "PORT": "4100", "FRONTEND_URL": "http://localhost:3100", "MAIL_TRANSPORT": "console" },
+      "env": { "PORT": "4100", "FRONTEND_URL": "http://localhost:3100", "MAIL_TRANSPORT": "console", "LOGIN_LIMIT_PER_IP": "100" },
       "port": 4100
     },
     {

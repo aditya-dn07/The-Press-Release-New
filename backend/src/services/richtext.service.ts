@@ -5,7 +5,12 @@ import { generateHTML } from "@tiptap/html";
 import sanitizeHtml from "sanitize-html";
 import { limits } from "../config/limits.js";
 import { AppError } from "../middleware/error.js";
-import { isAllowedLink, richTextExtensions } from "../shared/richtext-extensions.js";
+import {
+  isAllowedLink,
+  richTextExtensions,
+  tableCaptions,
+  tableLimits,
+} from "../shared/richtext-extensions.js";
 import { cloudinaryImagePrefix, deliveryUrl } from "./image.service.js";
 
 const schema = getSchema(richTextExtensions);
@@ -32,9 +37,43 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 const optionalString = (v: unknown, max: number) =>
   v === null || v === undefined || (typeof v === "string" && v.length <= max);
 
+/** Table shape (PRD 6.2): rows, cells per row, same width everywhere. */
+function checkTable(node: Record<string, unknown>) {
+  const rows = Array.isArray(node.content) ? (node.content as Record<string, unknown>[]) : [];
+  if (rows.length === 0) reject("A table needs at least one row.");
+  if (rows.length > tableLimits.rows) reject(`A table can have at most ${tableLimits.rows} rows.`);
+  let width: number | undefined;
+  for (const row of rows) {
+    // Merged cells first: they are the usual reason rows differ in length.
+    for (const cell of Array.isArray(row?.content) ? row.content : []) {
+      const attrs = isPlainObject(cell) && isPlainObject(cell.attrs) ? cell.attrs : {};
+      if ((attrs.colspan ?? 1) !== 1 || (attrs.rowspan ?? 1) !== 1)
+        reject("Tables cannot have merged cells.");
+    }
+    const cells = Array.isArray(row?.content) ? row.content.length : 0;
+    if (cells === 0) reject("Every table row needs at least one cell.");
+    if (cells > tableLimits.columns)
+      reject(`A table can have at most ${tableLimits.columns} columns.`);
+    if (width !== undefined && cells !== width)
+      reject("Every row of a table must have the same number of cells.");
+    width = cells;
+  }
+}
+
 /** Checks values of the attributes the schema knows; unknown attributes are rejected earlier. */
 function checkNodeAttrs(type: string, attrs: Record<string, unknown>) {
   switch (type) {
+    case "table":
+      if (!optionalString(attrs.caption, tableLimits.caption))
+        reject(`A table caption must be at most ${tableLimits.caption} characters.`);
+      break;
+    case "tableCell":
+    case "tableHeader":
+      if ((attrs.colspan ?? 1) !== 1 || (attrs.rowspan ?? 1) !== 1)
+        reject("Tables cannot have merged cells.");
+      if (attrs.colwidth !== undefined && attrs.colwidth !== null)
+        reject("Tables cannot have set column widths.");
+      break;
     case "heading":
       if (attrs.level !== 2 && attrs.level !== 3) reject("Headings can only be level 2 or 3.");
       break;
@@ -91,7 +130,7 @@ function checkMarks(marks: unknown) {
 /** Walks the raw JSON before ProseMirror sees it: types, keys, attributes, size and depth. */
 function checkStructure(json: unknown) {
   let count = 0;
-  const walk = (node: unknown, depth: number) => {
+  const walk = (node: unknown, depth: number, parent: string | null) => {
     if (++count > limits.richText.maxNodes) reject("The body is too long.");
     if (depth > limits.richText.maxDepth) reject("The body is nested too deeply.");
     if (!isPlainObject(node) || typeof node.type !== "string") reject("The body is not valid.");
@@ -106,6 +145,11 @@ function checkStructure(json: unknown) {
     for (const key of Object.keys(attrs))
       if (!(key in known)) reject(`Content of type "${node.type}" has an unsupported setting.`);
     checkNodeAttrs(node.type, attrs);
+    if (node.type === "table") {
+      if (parent !== "doc")
+        reject("Tables can only go in the main text, not inside a list or a quote.");
+      checkTable(node);
+    }
 
     if (node.type === "text") {
       if (typeof node.text !== "string" || node.text.length > limits.richText.maxTextLength)
@@ -115,10 +159,10 @@ function checkStructure(json: unknown) {
 
     if (node.content !== undefined) {
       if (!Array.isArray(node.content)) reject("The body is not valid.");
-      for (const child of node.content) walk(child, depth + 1);
+      for (const child of node.content) walk(child, depth + 1, node.type);
     }
   };
-  walk(json, 0);
+  walk(json, 0, null);
   if ((json as JSONContent).type !== "doc") reject("The body is not valid.");
 }
 
@@ -139,8 +183,21 @@ const sanitizeOptions: sanitizeHtml.IOptions = {
     "img",
     "figcaption",
     "hr",
+    "table",
+    "caption",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
   ],
-  allowedAttributes: { a: ["href", "rel", "target"], img: ["src", "alt"], ol: ["start"] },
+  allowedAttributes: {
+    a: ["href", "rel", "target"],
+    img: ["src", "alt"],
+    ol: ["start"],
+    th: ["scope"],
+  },
+  allowedSchemesAppliedToAttributes: ["href", "src"],
   allowedSchemes: ["http", "https", "mailto"],
   allowedSchemesByTag: { img: ["https"] },
   allowProtocolRelative: false,
@@ -176,6 +233,9 @@ export function renderBody(json: unknown): RenderedBody {
   }
   const bodyJson = doc.toJSON() as JSONContent;
   const bodyHtml = sanitizeHtml(generateHTML(bodyJson, richTextExtensions), sanitizeOptions);
-  const bodyText = doc.textBetween(0, doc.content.size, "\n", "").trim();
+  // Each table cell is its own line; captions follow the body so they are searched and counted.
+  const bodyText = [doc.textBetween(0, doc.content.size, "\n", ""), ...tableCaptions(bodyJson)]
+    .join("\n")
+    .trim();
   return { bodyJson, bodyHtml, bodyText, wordCount: countWords(bodyText) };
 }

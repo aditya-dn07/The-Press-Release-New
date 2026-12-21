@@ -18,6 +18,7 @@ export function NameForm({ initialName }: { initialName: string }) {
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"
@@ -68,6 +69,7 @@ export function PasswordForm() {
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-5"

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { AccentBar } from "@/components/AccentBar";
 import { Badge } from "@/components/Badge";
 import { ButtonLink } from "@/components/Button";
-import { Card } from "@/components/Card";
-import { FilterPills } from "@/components/FilterPills";
+import { EmptyState } from "@/components/EmptyState";
+import { StatusSummary, type StatusCard } from "@/components/StatusSummary";
 import { Notice } from "@/components/Notice";
 import { requirePublisher, serverGet } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
@@ -14,22 +14,22 @@ import { editReleaseHref } from "@/lib/urls";
 
 export const metadata: Metadata = { title: "Your releases" };
 
-const filters: { status: ReleaseStatus | null; label: string }[] = [
-  { status: null, label: "All" },
-  { status: "DRAFT", label: "Drafts" },
-  { status: "PENDING", label: "Pending review" },
-  { status: "PUBLISHED", label: "Published" },
-  { status: "REJECTED", label: "Rejected" },
-  { status: "WITHDRAWN", label: "Withdrawn" },
+const filters: { status: ReleaseStatus | null; label: string; tone: StatusCard["tone"] }[] = [
+  { status: null, label: "All", tone: "all" },
+  { status: "DRAFT", label: "Drafts", tone: "draft" },
+  { status: "PENDING", label: "Pending review", tone: "pending" },
+  { status: "PUBLISHED", label: "Published", tone: "published" },
+  { status: "REJECTED", label: "Rejected", tone: "rejected" },
+  { status: "WITHDRAWN", label: "Withdrawn", tone: "withdrawn" },
 ];
 
 const emptyText: Record<string, string> = {
-  all: "You have not written a release yet.",
-  DRAFT: "No drafts.",
-  PENDING: "Nothing is waiting for review.",
-  PUBLISHED: "No published releases yet.",
-  REJECTED: "No rejected releases.",
-  WITHDRAWN: "No withdrawn releases.",
+  all: "You have not written a release yet",
+  DRAFT: "No drafts",
+  PENDING: "Nothing is waiting for review",
+  PUBLISHED: "No published releases yet",
+  REJECTED: "No rejected releases",
+  WITHDRAWN: "No withdrawn releases",
 };
 
 function statusLine(r: ReleaseListItem) {
@@ -83,64 +83,80 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           </Notice>
         )}
 
-        <FilterPills
+        <StatusSummary
           label="Filter releases by status"
-          pills={filters.map((f) => ({
+          cards={filters.map((f) => ({
             href: f.status ? `/dashboard?status=${f.status}` : "/dashboard",
             label: f.label,
             count: f.status ? counts[f.status] : total,
             active: f.status === status,
+            tone: f.tone,
           }))}
         />
 
         {items.length === 0 ? (
-          <Card className="space-y-4 p-8 text-center">
-            <p>{emptyText[status ?? "all"]}</p>
+          <EmptyState
+            art={total === 0 ? "documents" : "inbox"}
+            title={emptyText[status ?? "all"]}
+            action={
+              total === 0 && (
+                <ButtonLink href="/dashboard/releases/new">Write your first release</ButtonLink>
+              )
+            }
+          >
             {total === 0 && (
-              <p className="text-sm text-muted">
-                Start with <Link href="/dashboard/releases/new">a new release</Link>. You can save
-                it as a draft and come back to it.
-              </p>
+              <p>You can save it as a draft and come back to it as often as you like.</p>
             )}
-          </Card>
+          </EmptyState>
         ) : (
-          <ul className="space-y-3">
-            {items.map((r) => (
-              <li key={r.id}>
-                <Card className="space-y-3 p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <h2 className="text-lg leading-snug sm:text-xl">
-                        <Link
-                          href={editReleaseHref(r.ref)}
-                          className="-my-2.5 inline-block py-2.5 text-navy hover:text-brand"
-                        >
-                          {r.title || "Untitled draft"}
-                        </Link>
-                      </h2>
-                      <p className="text-sm text-muted">
-                        {r.industry.name} · {r.region.name} · {r.wordCount.toLocaleString("en-NZ")}{" "}
-                        words · {statusLine(r)}
-                      </p>
+          <div className="overflow-hidden rounded-card border border-line bg-white shadow-card">
+            <div
+              aria-hidden="true"
+              className="hidden grid-cols-[minmax(0,1fr)_10rem] gap-4 border-b border-line bg-surface px-5 py-2.5 text-xs font-semibold uppercase tracking-label text-muted md:grid"
+            >
+              <span>Release</span>
+              <span className="text-right">Status</span>
+            </div>
+            <ul className="divide-y divide-line">
+              {items.map((r) => (
+                <li key={r.id}>
+                  <div className="space-y-3 px-5 py-4 transition-colors hover:bg-navy-wash">
+                    <div className="flex flex-wrap items-start justify-between gap-3 md:grid md:grid-cols-[minmax(0,1fr)_10rem]">
+                      <div className="min-w-0 space-y-1">
+                        <h2 className="text-lg leading-snug sm:text-xl">
+                          <Link
+                            href={editReleaseHref(r.ref)}
+                            className="-my-2.5 inline-block py-2.5 text-navy hover:text-brand"
+                          >
+                            {r.title || "Untitled draft"}
+                          </Link>
+                        </h2>
+                        <p className="text-sm text-muted">
+                          {r.industry.name} · {r.region.name} ·{" "}
+                          {r.wordCount.toLocaleString("en-NZ")} words · {statusLine(r)}
+                        </p>
+                      </div>
+                      <div className="md:text-right">
+                        <Badge status={r.status} />
+                      </div>
                     </div>
-                    <Badge status={r.status} />
+                    {r.status === "REJECTED" && (
+                      <Notice tone="error" title="Changes requested by our team">
+                        {r.rejectionReason ?? "No reason was given."} Edit the release to fix it,
+                        then submit it again.
+                      </Notice>
+                    )}
+                    <ReleaseRowActions
+                      releaseRef={r.ref}
+                      id={r.id}
+                      title={r.title || "Untitled draft"}
+                      status={r.status}
+                    />
                   </div>
-                  {r.status === "REJECTED" && (
-                    <Notice tone="error" title="Changes requested by our team">
-                      {r.rejectionReason ?? "No reason was given."} Edit the release to fix it, then
-                      submit it again.
-                    </Notice>
-                  )}
-                  <ReleaseRowActions
-                    releaseRef={r.ref}
-                    id={r.id}
-                    title={r.title || "Untitled draft"}
-                    status={r.status}
-                  />
-                </Card>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
     </div>

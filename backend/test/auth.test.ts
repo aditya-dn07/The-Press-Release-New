@@ -155,7 +155,7 @@ describe("login and logout (FR-02)", () => {
     expect((await a.get("/api/auth/me")).body.user).not.toBeNull();
   });
 
-  it("gives the same error for a wrong password and an unknown email", async () => {
+  it("says when the email is not registered, and when the password is wrong", async () => {
     const wrong = await request(app)
       .post("/api/auth/login")
       .send({ email: "rita@example.com", password: "wrong-password-123", portal: "reader" });
@@ -163,9 +163,20 @@ describe("login and logout (FR-02)", () => {
       .post("/api/auth/login")
       .send({ email: "nobody@example.com", password: "wrong-password-123", portal: "reader" });
     expect(wrong.status).toBe(401);
+    expect(wrong.body.error).toEqual({
+      code: "WRONG_PASSWORD",
+      message: "The password is incorrect. Try again, or reset it with Forgot your password.",
+      fields: { password: "This password is incorrect." },
+    });
     expect(unknown.status).toBe(401);
-    expect(wrong.body).toEqual(unknown.body);
+    expect(unknown.body.error).toEqual({
+      code: "NOT_REGISTERED",
+      message:
+        "You are not registered yet. Check the email address, or create a free reader account.",
+      fields: { email: "No account uses this email address." },
+    });
     expect(wrong.headers["set-cookie"]).toBeUndefined();
+    expect(unknown.headers["set-cookie"]).toBeUndefined();
   });
 
   it("logs out by clearing the cookie", async () => {

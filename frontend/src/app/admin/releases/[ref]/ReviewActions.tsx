@@ -39,6 +39,7 @@ function ReasonForm({
 
   return (
     <form
+      method="post"
       ref={formRef}
       noValidate
       className="space-y-4"

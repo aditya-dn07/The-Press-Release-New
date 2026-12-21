@@ -15,7 +15,7 @@ const notPlaceholder = (name: string) =>
 
 const boolString = z.enum(["true", "false"]).transform((v) => v === "true");
 
-const schema = z
+export const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().int().positive().default(4000),
@@ -29,6 +29,8 @@ const schema = z
       "JWT_SECRET must be at least 32 characters",
     ),
     COOKIE_SECURE: boolString.default(false),
+    // Login attempts per IP per 15 minutes (TRD 7.4). Raised only for local end-to-end runs.
+    LOGIN_LIMIT_PER_IP: z.coerce.number().int().min(1).max(1000).default(10),
 
     MAIL_TRANSPORT: z.enum(["console", "brevo"]).default("console"),
     BREVO_API_KEY: z.string().optional(),
@@ -72,6 +74,13 @@ const schema = z
         });
       }
     }
+    if (env.NODE_ENV === "production" && env.LOGIN_LIMIT_PER_IP > 10) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["LOGIN_LIMIT_PER_IP"],
+        message: "LOGIN_LIMIT_PER_IP above 10 is for local testing only, not production",
+      });
+    }
     if (env.NODE_ENV === "production" && !env.COOKIE_SECURE) {
       ctx.addIssue({
         code: "custom",
@@ -82,7 +91,7 @@ const schema = z
   });
 
 function loadEnv() {
-  const result = schema.safeParse(process.env);
+  const result = envSchema.safeParse(process.env);
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join(".") || "env"}: ${i.message}`);
     console.error(

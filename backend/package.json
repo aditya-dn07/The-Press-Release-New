@@ -26,6 +26,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
     "@tiptap/html": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",

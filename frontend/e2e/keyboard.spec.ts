@@ -31,12 +31,12 @@ test("keyboard only: skip link, focus ring, log in with Enter", async ({ page })
   await expect(page.locator("input[name=password]")).toBeFocused();
   await page.keyboard.type(password);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
 });
 
 test("keyboard only: the release archive search submits with Enter", async ({ page }) => {
   await page.goto("/releases");
-  const search = page.getByRole("searchbox", { name: "Search" });
+  const search = page.locator("#main").getByRole("searchbox", { name: "Search" });
   await search.focus();
   await page.keyboard.type("lighthouse");
   await page.keyboard.press("Enter");

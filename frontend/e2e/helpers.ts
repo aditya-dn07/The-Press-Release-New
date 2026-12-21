@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseEnv } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -35,21 +37,54 @@ async function login(
 }
 
 type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>>;
-/** One session per role for the whole run, so the audit stays under the login rate limit. */
-const sessions = new Map<string, Cookies>();
+type Role = "reader" | "publisher" | "admin";
 
-/** Logs the page's browser context in as the role, registering the account first if needed. */
-export async function loginAs(page: Page, role: "reader" | "publisher" | "admin") {
-  const cached = sessions.get(role);
-  if (cached) {
-    await page.context().addCookies(cached);
-    return;
+/**
+ * One session per role, kept in memory and in a file outside the project, so the suite stays
+ * under the login rate limits (TRD 7.4) even when Playwright restarts its worker after a
+ * failure. A saved session is used only if the API still recognises it with the right role.
+ */
+const sessions = new Map<string, Cookies>();
+const sessionDir = join(tmpdir(), "tpr-e2e-sessions");
+const sessionFile = (role: Role) =>
+  join(
+    sessionDir,
+    `${new URL(process.env.E2E_BASE_URL ?? "http://localhost:3000").port}-${role}.json`,
+  );
+
+function readSaved(role: Role): Cookies | null {
+  try {
+    return JSON.parse(readFileSync(sessionFile(role), "utf8")) as Cookies;
+  } catch {
+    return null;
   }
-  await logInFresh(page, role);
-  sessions.set(role, await page.context().cookies());
 }
 
-async function logInFresh(page: Page, role: "reader" | "publisher" | "admin") {
+async function sessionWorks(page: Page, role: Role) {
+  const res = await page.context().request.get("/api/auth/me");
+  const body = res.ok() ? await res.json() : null;
+  return body?.user?.role === role.toUpperCase();
+}
+
+/** Logs the page's browser context in as the role, registering the account first if needed. */
+export async function loginAs(page: Page, role: Role) {
+  const cached = sessions.get(role) ?? readSaved(role);
+  if (cached) {
+    await page.context().addCookies(cached);
+    if (sessions.has(role) || (await sessionWorks(page, role))) {
+      sessions.set(role, cached);
+      return;
+    }
+    await page.context().clearCookies();
+  }
+  await logInFresh(page, role);
+  const cookies = await page.context().cookies();
+  sessions.set(role, cookies);
+  mkdirSync(sessionDir, { recursive: true });
+  writeFileSync(sessionFile(role), JSON.stringify(cookies));
+}
+
+async function logInFresh(page: Page, role: Role) {
   const request = page.context().request;
   if (role === "admin") {
     const { email, password } = adminCredentials();
