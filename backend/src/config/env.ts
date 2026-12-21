@@ -100,7 +100,7 @@ function loadEnv() {
         "The backend cannot start because some environment variables are missing or invalid:",
         ...lines,
         "",
-        "Fix them in backend/.env (copy backend/.env.example if the file does not exist), then start again.",
+        "Fix them in backend/.env locally (copy backend/.env.example if it does not exist), or in your host's environment settings (on Render: the service's Environment tab), then start again.",
         "",
       ].join("\n"),
     );
